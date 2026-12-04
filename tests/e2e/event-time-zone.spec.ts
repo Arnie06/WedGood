@@ -88,10 +88,9 @@ test("choose a zone for one event: the preview, the Event page, the agenda and t
   await signInViaUi(page, f.owner);
   await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
 
-  // Before: the wedding's zone.
-  const agenda = page.getByTestId("agenda-preview");
-  await expect(agenda).toContainText("5:00 PM");
-  await expect(page.getByText("Times in EDT.")).toBeVisible();
+  // Before: the wedding's zone. The header's time comes from the agenda, on the event's clock.
+  const agenda = page.getByTestId("fact-time");
+  await expect(agenda).toHaveText(/5:00 PM EDT/);
 
   await page.getByRole("button", { name: "Edit event" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit event" });
@@ -116,9 +115,8 @@ test("choose a zone for one event: the preview, the Event page, the agenda and t
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // After: the same moment on Rome's clock.
-  await expect(agenda).toContainText("11:00 PM");
+  await expect(agenda).toContainText("11:00 PM GMT+2");
   await expect(agenda).not.toContainText("5:00 PM");
-  await expect(page.getByText("Times in GMT+2.")).toBeVisible();
 
   // The agenda page and the handoff say whose clock this is, and the edit form reads in it.
   await page.goto(`/app/${f.w}/plan/day-of/${f.reception}`);
@@ -137,7 +135,7 @@ test("choose a zone for one event: the preview, the Event page, the agenda and t
   await expect(page.getByText(/times are local to America\/New York \(EDT\)\./)).toBeVisible();
   await expect(page.getByText("own zone")).toHaveCount(0);
   await page.goto(`/app/${f.w}/plan/events/${f.ceremony}`);
-  await expect(page.getByTestId("agenda-preview")).toContainText("5:00 PM");
+  await expect(page.getByTestId("fact-time")).toContainText("5:00 PM");
 
   // Back to the wedding's zone: the same moment on the first clock again.
   await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
@@ -148,7 +146,7 @@ test("choose a zone for one event: the preview, the Event page, the agenda and t
     .getByRole("button", { name: "Save event" })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByTestId("agenda-preview")).toContainText("5:00 PM");
+  await expect(page.getByTestId("fact-time")).toContainText("5:00 PM");
 });
 
 test("a zone chosen when an event is created is kept", async ({ page }) => {
@@ -201,8 +199,7 @@ test("a viewer reads the agenda in the event's zone and cannot change it", async
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, viewer);
   await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
-  await expect(page.getByTestId("agenda-preview")).toContainText("11:00 PM");
-  await expect(page.getByText("Times in GMT+2.")).toBeVisible();
+  await expect(page.getByTestId("fact-time")).toContainText("11:00 PM GMT+2");
   await expect(page.getByRole("button", { name: "Edit event" })).toHaveCount(0);
 });
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { parseGuestTheme, type GuestTheme } from "@/domain/display/theme";
 import { TEMPLATES, validateSlug, type PublicSite } from "@/domain/website/site";
 import { createAdminClient } from "@/server/supabase/admin";
 import { clientKey, tokenDigest } from "@/server/rsvp/public";
@@ -113,8 +114,16 @@ export function toPublicSite(data: unknown): PublicSite | null {
   };
 }
 
+/** The couple's guest page theme travels beside the site, never inside the allowlisted content. */
+function toLookup(data: unknown): SiteLookup {
+  const site = toPublicSite(data);
+  if (!site) return { kind: "unavailable" };
+  const theme = typeof data === "object" && data !== null && "theme" in data ? data.theme : null;
+  return { kind: "ok", site, theme: parseGuestTheme(theme) };
+}
+
 export type SiteLookup =
-  | { kind: "ok"; site: PublicSite }
+  | { kind: "ok"; site: PublicSite; theme: GuestTheme }
   | { kind: "missing" }
   | { kind: "throttled" }
   | { kind: "unavailable" };
@@ -128,8 +137,7 @@ export async function lookupPublishedSite(slug: string): Promise<SiteLookup> {
   const { data, error } = await admin.rpc("public_site_view", { p_slug: valid.slug });
   if (error) return { kind: "unavailable" };
   if (data === null) return { kind: "missing" };
-  const site = toPublicSite(data);
-  return site ? { kind: "ok", site } : { kind: "unavailable" };
+  return toLookup(data);
 }
 
 /** The same site plus the one event this invitation is for. Failures are indistinguishable. */
@@ -147,6 +155,5 @@ export async function lookupInvitedSite(slug: string, rawToken: string): Promise
   });
   if (error) return error.code === "RS429" ? { kind: "throttled" } : { kind: "unavailable" };
   if (data === null || !valid.ok || !digest) return { kind: "missing" };
-  const site = toPublicSite(data);
-  return site ? { kind: "ok", site } : { kind: "unavailable" };
+  return toLookup(data);
 }

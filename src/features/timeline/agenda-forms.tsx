@@ -1,10 +1,10 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import type { TimelineFormValues } from "@/domain/timeline/timeline";
 import {
@@ -205,7 +205,7 @@ export function AgendaItemForm({
           error={errors.contact}
         />
       </div>
-      <TextAreaField
+      <RichNoteField
         label="Notes"
         name="notes"
         maxLength={2000}

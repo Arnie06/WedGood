@@ -2,7 +2,7 @@
 export function friendlyDesignError(error: { code?: string }): string {
   switch (error.code) {
     case "42501":
-      return "Design boards can only be changed by the workspace owner or a partner.";
+      return "You don't have permission to change mood boards. Ask the workspace owner.";
     case "28000":
       return "Please sign in again to continue.";
     case "55000":

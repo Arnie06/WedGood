@@ -92,13 +92,15 @@ export function RsvpForm({ token, initial }: { token: string; initial: RsvpView 
     const target =
       problem.field === "plusOneName"
         ? document.querySelector<HTMLElement>("#main input[aria-invalid='true']")
-        : problem.field === "questions"
-          ? document.querySelector<HTMLElement>(
-              `[data-question-target="${CSS.escape(problem.target ?? "")}"]`,
-            )
-          : document.querySelector<HTMLElement>(
-              `[aria-describedby~="${ATTENDANCE_ERROR_ID}"] input`,
-            );
+        : problem.field === "details"
+          ? document.querySelector<HTMLElement>("#main [contenteditable][aria-invalid='true']")
+          : problem.field === "questions"
+            ? document.querySelector<HTMLElement>(
+                `[data-question-target="${CSS.escape(problem.target ?? "")}"]`,
+              )
+            : document.querySelector<HTMLElement>(
+                `[aria-describedby~="${ATTENDANCE_ERROR_ID}"] input`,
+              );
     target?.focus();
   }, [problem]);
 

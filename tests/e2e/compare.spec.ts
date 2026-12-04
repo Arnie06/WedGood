@@ -237,7 +237,7 @@ test("choosing needs acknowledgement of warnings, records a decision, books noth
   ).toBe(0);
 
   await choose.getByLabel(/I've read these warnings/).check();
-  await choose.getByLabel("Note (optional)").fill("Loved the garden");
+  await choose.getByRole("textbox", { name: "Note (optional)" }).fill("Loved the garden");
   await choose.getByRole("button", { name: /^Choose Garden House/ }).click();
   await expect(page.getByText("Decision recorded. Nothing has been booked.")).toBeVisible();
   await page.reload();

@@ -465,3 +465,133 @@ describe("planning settings on events", () => {
     expect(r.error?.code).toBe("42501");
   });
 });
+
+it("removes one event guest, releases their seat, keeps the master guest and rejects stale edits", async () => {
+  const f = await setup(2);
+  const foreign = await createUser("roster-foreign");
+  const layout = await ok(
+    owner.client.rpc("ensure_seating_layout", { p_wedding: f.w, p_event_id: f.event }),
+  );
+  const table = await ok(
+    owner.client.rpc("add_seating_table", {
+      p_wedding: f.w,
+      p_layout: layout,
+      p_label: "Table",
+      p_capacity: 4,
+    }),
+  );
+  await respond(f, 0, "accepted");
+  await ok(
+    owner.client.rpc("assign_guest_seat", {
+      p_wedding: f.w,
+      p_layout: layout,
+      p_guest: f.guests[0],
+      p_table: table,
+    }),
+  );
+  const invite = await owner.client
+    .from("invitations")
+    .select("version")
+    .eq("id", f.invitation.id)
+    .single();
+  const args = {
+    p_wedding: f.w,
+    p_event: f.event,
+    p_member: f.members[0],
+    p_invitation_version: invite.data?.version,
+  };
+  expect((await foreign.client.rpc("remove_event_guest", args)).error?.code).toBe("42501");
+  expect(
+    (await owner.client.rpc("remove_event_guest", { ...args, p_event: randomUUID() })).error?.code,
+  ).toBe("42501");
+  expect(
+    (await owner.client.rpc("remove_event_guest", { ...args, p_invitation_version: 1 })).error
+      ?.code,
+  ).toBe("55000");
+  await ok(owner.client.rpc("remove_event_guest", args));
+  const counts = await demandOf(owner, f.w, f.event);
+  expect(counts).toMatchObject({ invited: 1, yes: 0, seated_confirmed: 0 });
+  const guest = await owner.client
+    .from("guests")
+    .select("archived_at")
+    .eq("id", f.guests[0]!)
+    .single();
+  expect(guest.data).toEqual({ archived_at: null });
+  const inviteAfter = await owner.client
+    .from("invitations")
+    .select("revoked_at, version, label")
+    .eq("id", f.invitation.id)
+    .single();
+  expect(inviteAfter.data).toMatchObject({ revoked_at: null, label: "Guest 1 Example" });
+  await ok(
+    owner.client.rpc("remove_event_guest", {
+      ...args,
+      p_member: f.members[1],
+      p_invitation_version: inviteAfter.data?.version,
+    }),
+  );
+  const closed = await owner.client
+    .from("invitations")
+    .select("revoked_at")
+    .eq("id", f.invitation.id)
+    .single();
+  expect(closed.data?.revoked_at).toEqual(expect.any(String));
+});
+
+it("requires revoking a live shared link before removing one event guest", async () => {
+  const f = await setup(2);
+  const second = await ok(
+    owner.client.rpc("create_event", {
+      p_wedding: f.w,
+      p_event: { name: "Ceremony", kind: "ceremony" },
+    }),
+  );
+  const invitations = (await ok(
+    owner.client.rpc("create_invitations", {
+      p_wedding: f.w,
+      p_event_id: second,
+      p_groups: [{ guestIds: f.guests, householdId: null }],
+      p_plus_one_quota: 0,
+      p_expires_at: future(30),
+      p_token_hashes: [sha(randomBytes(32).toString("base64url"))],
+      p_idempotency_key: randomUUID(),
+    }),
+  )) as { o_invitation_id: string }[];
+  const parties = (await ok(
+    owner.client.rpc("create_party_link", {
+      p_wedding: f.w,
+      p_invitation_ids: [f.invitation.id, invitations[0]!.o_invitation_id],
+      p_expires_at: future(15),
+      p_token_hash: sha(randomBytes(32).toString("base64url")),
+      p_idempotency_key: randomUUID(),
+    }),
+  )) as { o_party_id: string }[];
+  const version = async () => {
+    const row = await owner.client
+      .from("invitations")
+      .select("version")
+      .eq("id", f.invitation.id)
+      .single();
+    expect(row.error).toBeNull();
+    return row.data?.version;
+  };
+  const args = {
+    p_wedding: f.w,
+    p_event: f.event,
+    p_member: f.members[0],
+    p_invitation_version: await version(),
+  };
+  expect((await owner.client.rpc("remove_event_guest", args)).error?.code).toBe("55006");
+  await ok(
+    owner.client.rpc("revoke_party_link", {
+      p_wedding: f.w,
+      p_party_id: parties[0]!.o_party_id,
+      p_expected_version: 1,
+    }),
+  );
+  await ok(
+    owner.client.rpc("remove_event_guest", { ...args, p_invitation_version: await version() }),
+  );
+  expect(await demandOf(owner, f.w, f.event)).toMatchObject({ invited: 1 });
+  expect(await demandOf(owner, f.w, String(second))).toMatchObject({ invited: 2 });
+});

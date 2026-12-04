@@ -1,9 +1,9 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { useTrayActionState } from "@/components/ui/tray";
 import {
@@ -129,14 +129,13 @@ export function ShuttleRunForm({ workspaceId, eventId, zoneLabel, initial, run }
         error={errorOf(state, "capacity")}
         required
       />
-      <TextAreaField
+      <RichNoteField
         name="notes"
         label="Notes for the driver or coordinator"
         hint="Visible to people who manage guests. Don't put guests' private details here."
         defaultValue={v("notes")}
         error={errorOf(state, "notes")}
         maxLength={500}
-        rows={3}
       />
       <Button type="submit" disabled={pending}>
         {pending ? "Saving…" : run ? "Save shuttle" : "Add shuttle"}

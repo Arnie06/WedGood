@@ -19,7 +19,52 @@ describe("parseSettingsInput", () => {
         targetBudgetMinor: null,
         targetGuestCount: null,
         location: null,
+        partnerOneName: null,
+        partnerTwoName: null,
       },
+    });
+  });
+
+  it("uses the couple's names when the wedding name is blank", () => {
+    const both = parseSettingsInput({
+      ...base,
+      name: "  ",
+      partnerOneName: "  Alex  ",
+      partnerTwoName: "Morgan   Lee",
+    });
+    expect(both.ok && both.value).toMatchObject({
+      name: "Alex & Morgan Lee",
+      partnerOneName: "Alex",
+      partnerTwoName: "Morgan Lee",
+    });
+    const one = parseSettingsInput({ ...base, name: "", partnerTwoName: "Sam" });
+    expect(one.ok && one.value).toMatchObject({ name: "Sam", partnerOneName: null });
+  });
+
+  it("keeps a typed wedding name over the couple's names", () => {
+    const r = parseSettingsInput({ ...base, name: "The Big Day", partnerOneName: "Alex" });
+    expect(r.ok && r.value).toMatchObject({ name: "The Big Day", partnerOneName: "Alex" });
+  });
+
+  it("needs either a wedding name or a partner name", () => {
+    const r = parseSettingsInput({ ...base, name: "", partnerOneName: " ", partnerTwoName: "" });
+    expect(r).toEqual({
+      ok: false,
+      errors: { name: "Add your names, or give your wedding a name." },
+    });
+  });
+
+  it("limits partner names to 80 characters and flags a derived name that is too long", () => {
+    const long = parseSettingsInput({ ...base, partnerOneName: "a".repeat(81) });
+    expect(!long.ok && long.errors.partnerOneName).toBe("Use 80 characters or fewer.");
+    const derived = parseSettingsInput({
+      ...base,
+      name: "",
+      partnerOneName: "a".repeat(80),
+      partnerTwoName: "b".repeat(80),
+    });
+    expect(!derived.ok && derived.errors).toEqual({
+      name: "Your names together are too long for a wedding name. Add a shorter one.",
     });
   });
 

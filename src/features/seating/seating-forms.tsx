@@ -1,10 +1,10 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useId, useState } from "react";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import {
   ELEMENT_KINDS,
@@ -154,14 +154,13 @@ export function EditTableForm({
           <option value="round">Round</option>
           <option value="rectangle">Rectangular</option>
         </SelectField>
-        <TextAreaField
+        <RichNoteField
           name="notes"
           label="Notes (optional)"
           hint="For example, near the dance floor. Shown here only."
           defaultValue={valueOf(state, "notes", table.notes ?? "")}
           error={errorOf(state, "notes")}
           maxLength={300}
-          rows={2}
         />
         <Button type="submit" variant="secondary" disabled={pending}>
           Save {table.label}

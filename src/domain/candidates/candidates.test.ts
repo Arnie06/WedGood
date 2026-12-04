@@ -35,6 +35,48 @@ describe("parseSourceUrl", () => {
 const venueRaw = { name: "  Garden   House ", seatedCapacity: "120", ceremonyCapacity: "" };
 
 describe("parseCandidateInput", () => {
+  it("keeps their own website apart from the source page, adding https:// to a bare host", () => {
+    const r = parseCandidateInput("vendor", "USD", {
+      name: "Lantern",
+      category: "photographer",
+      sourceUrl: "https://listing.example/lantern",
+      contactWebsite: "lanternphoto.example",
+    });
+    expect(r).toMatchObject({
+      ok: true,
+      value: {
+        sourceUrl: "https://listing.example/lantern",
+        contactWebsite: "https://lanternphoto.example/",
+        venueCategory: null,
+      },
+    });
+    const bad = parseCandidateInput("vendor", "USD", {
+      name: "Lantern",
+      category: "photographer",
+      contactWebsite: "not a site",
+    });
+    expect(bad.ok ? {} : bad.errors).toHaveProperty("contactWebsite");
+  });
+
+  it("reads a venue's own category, and ignores it for vendors", () => {
+    const venue = parseCandidateInput("venue", "USD", {
+      name: "Garden",
+      venueCategory: "  Reception ",
+    });
+    expect(venue.ok && venue.value.venueCategory).toBe("Reception");
+    const long = parseCandidateInput("venue", "USD", {
+      name: "Garden",
+      venueCategory: "x".repeat(61),
+    });
+    expect(long.ok ? {} : long.errors).toHaveProperty("venueCategory");
+    const vendor = parseCandidateInput("vendor", "USD", {
+      name: "Lantern",
+      category: "florist",
+      venueCategory: "Reception",
+    });
+    expect(vendor.ok && vendor.value.venueCategory).toBeNull();
+  });
+
   it("requires only a name; blanks stay unknown, never zero", () => {
     const r = parseCandidateInput("venue", "USD", { name: "Garden House" });
     expect(r).toMatchObject({

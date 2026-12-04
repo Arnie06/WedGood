@@ -15,7 +15,9 @@ export default async function ImportGuestsPage({ params }: { params: Promise<{ w
   if (!hasCapability(access, "guests.manage")) {
     return (
       <div className="max-w-3xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Import guests</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Import guests
+        </h1>
         <Card>
           <p className="text-body-md">
             Importing guests is limited to the workspace owner and partner.
@@ -26,13 +28,15 @@ export default async function ImportGuestsPage({ params }: { params: Promise<{ w
   }
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-2">
+      <header className="workspace-page-summary space-y-2">
         <p className="text-body-md">
           <Link href={`${base}/guests`} className={`${link} inline-flex min-h-11 items-center`}>
             Back to the guest list
           </Link>
         </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Import guests</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Import guests
+        </h1>
         <p className="text-body-lg text-ink-muted">
           Choose a CSV file, match its columns, and review every row before anything is saved.
           Spreadsheet formulas are treated as plain text.

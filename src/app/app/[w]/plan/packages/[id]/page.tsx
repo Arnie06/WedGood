@@ -48,13 +48,15 @@ export default async function PackagePage({
 
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-2">
+      <header className="workspace-page-summary space-y-2">
         <p className="text-body-md">
           <Link href={`${base}/plan/packages`} className={link}>
             All packages
           </Link>
         </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">{pkg.title}</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          {pkg.title}
+        </h1>
         <p className="text-body-lg text-ink-muted">
           {presetDef(pkg.preset).label}
           {pkg.recipient ? ` · prepared for ${pkg.recipient}` : ""}

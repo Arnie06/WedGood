@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { CollectionView, Initials } from "@/components/ui/collection-view";
+import { TrayButton } from "@/components/ui/tray";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import {
   ROLE_LABELS,
   assignableRoles,
@@ -22,20 +25,29 @@ import {
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
 import { listPendingInvites } from "@/server/members/queries";
 import { createUserClient } from "@/server/supabase/server";
+import { pageView } from "@/server/display/view";
 
 export const metadata: Metadata = { title: "People and access" };
 
-export default async function MembersPage({ params }: { params: Promise<{ w: string }> }) {
+export default async function MembersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ w: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const access = await requireWorkspace((await params).w);
+  const query = await searchParams;
   const workspaceId = access.wedding.id;
   const { role: actorRole, grants: actorGrants } = access.membership;
   const canManage = hasCapability(access, "members.manage");
   const isOwner = hasCapability(access, "workspace.manage");
 
   const supabase = await createUserClient();
-  const [membersRes, pending] = await Promise.all([
+  const [membersRes, pending, view] = await Promise.all([
     supabase.rpc("list_members", { p_wedding: workspaceId }),
     canManage ? listPendingInvites(workspaceId) : Promise.resolve([]),
+    pageView(workspaceId, query, "list"),
   ]);
   if (membersRes.error) throw new Error("Could not load members");
 
@@ -48,92 +60,169 @@ export default async function MembersPage({ params }: { params: Promise<{ w: str
 
   return (
     <div className="space-y-8">
-      <div className="space-y-2">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">People and access</h1>
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          People and access
+        </h1>
         <p className="text-body-lg text-ink-muted">
           Everyone here can open this workspace. What they can do depends on their role.
         </p>
-      </div>
+      </header>
 
       <section aria-labelledby="members-heading" className="space-y-3">
-        <h2 id="members-heading" className="font-serif text-headline-sm">
-          Members ({members.length})
-        </h2>
-        <ul className="space-y-3">
-          {members.map((m) => {
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="members-heading" className="font-serif text-headline-sm">
+            Members ({members.length})
+          </h2>
+          <ViewToggle
+            label="Members view"
+            path={`/app/${workspaceId}/settings/members`}
+            query={query}
+            view={view}
+          />
+        </div>
+        {(() => {
+          const parts = members.map((m) => {
             const self = m.user_id === access.user.id;
             const grants = parseGrants(m.permissions);
             const administrable =
               canManage && !self && canAdministerMember(actorRole, actorGrants, m.role);
             const name = label(m);
-            return (
-              <li key={m.membership_id}>
-                <Card className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-body-lg font-semibold">
-                        {name}
-                        {self && <span className="font-normal text-ink-muted"> (you)</span>}
-                      </p>
-                      {m.email && m.email !== name && (
-                        <p className="truncate text-body-sm text-ink-muted">{m.email}</p>
-                      )}
-                    </div>
-                    <Badge tone={m.role === "owner" ? "ceremony" : "neutral"}>
-                      {ROLE_LABELS[m.role]}
-                    </Badge>
-                  </div>
-                  {administrable && (
-                    <RoleForm
-                      workspaceId={workspaceId}
-                      membershipId={m.membership_id}
-                      version={m.version}
-                      current={m.role}
-                      roles={roles}
-                      memberLabel={name}
-                    />
-                  )}
-                  {isOwner && m.role === "partner" && (
-                    <GrantForm
-                      workspaceId={workspaceId}
-                      membershipId={m.membership_id}
-                      version={m.version}
-                      enabled={grants.manage_members === true}
-                      memberLabel={name}
-                    />
-                  )}
-                  {m.role === "editor" && isOwner && (
-                    <EditorGrantsForm
-                      workspaceId={workspaceId}
-                      membershipId={m.membership_id}
-                      version={m.version}
-                      granted={grantedAreas(grants)}
-                      memberLabel={name}
-                    />
-                  )}
-                  {m.role === "editor" && !isOwner && (
-                    <p className="text-body-sm text-ink-muted" data-testid="editor-access-summary">
-                      {grantedAreas(grants).length === 0
-                        ? "Can read only. An owner can let them change parts of the plan."
-                        : `Can change: ${grantedAreas(grants)
-                            .map((a) => GRANT_LABELS[a].label)
-                            .join(", ")}.`}
-                    </p>
-                  )}
-                  {(administrable || self) && (
-                    <RemoveForm
-                      workspaceId={workspaceId}
-                      membershipId={m.membership_id}
-                      version={m.version}
-                      self={self}
-                      memberLabel={name}
-                    />
-                  )}
-                </Card>
-              </li>
+            const summary =
+              m.role === "editor" && !isOwner
+                ? grantedAreas(grants).length === 0
+                  ? "Can read only. An owner can let them change parts of the plan."
+                  : `Can change: ${grantedAreas(grants)
+                      .map((a) => GRANT_LABELS[a].label)
+                      .join(", ")}.`
+                : null;
+            const controls = (
+              <>
+                {administrable && (
+                  <RoleForm
+                    workspaceId={workspaceId}
+                    membershipId={m.membership_id}
+                    version={m.version}
+                    current={m.role}
+                    roles={roles}
+                    memberLabel={name}
+                  />
+                )}
+                {isOwner && m.role === "partner" && (
+                  <GrantForm
+                    workspaceId={workspaceId}
+                    membershipId={m.membership_id}
+                    version={m.version}
+                    enabled={grants.manage_members === true}
+                    memberLabel={name}
+                  />
+                )}
+                {m.role === "editor" && isOwner && (
+                  <EditorGrantsForm
+                    workspaceId={workspaceId}
+                    membershipId={m.membership_id}
+                    version={m.version}
+                    granted={grantedAreas(grants)}
+                    memberLabel={name}
+                  />
+                )}
+                {summary && (
+                  <p className="text-body-sm text-ink-muted" data-testid="editor-access-summary">
+                    {summary}
+                  </p>
+                )}
+                {(administrable || self) && (
+                  <RemoveForm
+                    workspaceId={workspaceId}
+                    membershipId={m.membership_id}
+                    version={m.version}
+                    self={self}
+                    memberLabel={name}
+                  />
+                )}
+              </>
             );
-          })}
-        </ul>
+            const hasControls =
+              administrable || (isOwner && (m.role === "partner" || m.role === "editor")) || self;
+            return { m, self, name, summary, controls, hasControls };
+          });
+          const badge = (role: (typeof members)[number]["role"]) => (
+            <Badge tone={role === "owner" ? "ceremony" : "neutral"}>{ROLE_LABELS[role]}</Badge>
+          );
+          if (view !== "list") {
+            return (
+              <CollectionView
+                view={view}
+                label="Members"
+                titleLabel="Person"
+                titleStyle="sans"
+                headingLevel={3}
+                testId="members-collection"
+                sorting={{ path: `/app/${workspaceId}/settings/members`, query }}
+                columns={[
+                  { key: "email", label: "Email" },
+                  { key: "access", label: "Access" },
+                ]}
+                items={parts.map((p) => ({
+                  key: p.m.membership_id,
+                  sortTitle: p.name,
+                  title: (
+                    <>
+                      {p.name}
+                      {p.self && <span className="font-normal text-ink-muted"> (you)</span>}
+                    </>
+                  ),
+                  visual: <Initials name={p.name} />,
+                  status: [
+                    {
+                      tone: p.m.role === "owner" ? ("ceremony" as const) : ("neutral" as const),
+                      label: ROLE_LABELS[p.m.role],
+                    },
+                  ],
+                  fields: [
+                    { key: "email", value: p.m.email && p.m.email !== p.name ? p.m.email : null },
+                    { key: "access", value: p.summary },
+                  ],
+                  actions: p.hasControls ? (
+                    <TrayButton
+                      label="Manage"
+                      ariaLabel={`Manage access for ${p.name}`}
+                      variant="outline"
+                      size="sm"
+                      title={p.name}
+                      description={ROLE_LABELS[p.m.role]}
+                    >
+                      <div className="space-y-4">{p.controls}</div>
+                    </TrayButton>
+                  ) : null,
+                }))}
+              />
+            );
+          }
+          return (
+            <ul className="space-y-3">
+              {parts.map((p) => (
+                <li key={p.m.membership_id}>
+                  <Card className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-body-lg font-semibold">
+                          {p.name}
+                          {p.self && <span className="font-normal text-ink-muted"> (you)</span>}
+                        </p>
+                        {p.m.email && p.m.email !== p.name && (
+                          <p className="truncate text-body-sm text-ink-muted">{p.m.email}</p>
+                        )}
+                      </div>
+                      {badge(p.m.role)}
+                    </div>
+                    {p.controls}
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
       </section>
 
       <section aria-labelledby="totals-heading" className="space-y-3">
@@ -175,6 +264,27 @@ export default async function MembersPage({ params }: { params: Promise<{ w: str
             </h2>
             {pending.length === 0 ? (
               <p className="text-body-md text-ink-muted">No invitations are waiting.</p>
+            ) : view !== "list" ? (
+              <CollectionView
+                view={view}
+                label="Waiting invitations"
+                titleLabel="Email"
+                headingLevel={3}
+                testId="pending-collection"
+                columns={[
+                  { key: "role", label: "Role" },
+                  { key: "expires", label: "Expires" },
+                ]}
+                items={pending.map((i) => ({
+                  key: i.id,
+                  title: <span className="wrap-anywhere">{i.email}</span>,
+                  fields: [
+                    { key: "role", value: ROLE_LABELS[i.role] },
+                    { key: "expires", value: i.expiresAt.slice(0, 10) },
+                  ],
+                  actions: <RevokeInviteButton workspaceId={workspaceId} inviteId={i.id} />,
+                }))}
+              />
             ) : (
               <ul className="space-y-3">
                 {pending.map((i) => (

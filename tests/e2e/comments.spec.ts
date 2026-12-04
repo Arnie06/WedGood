@@ -86,7 +86,7 @@ test("a viewer comments, edits and deletes their own comment; the owner moderate
   await expect(viewerPage.getByRole("heading", { level: 2, name: "Comments" })).toBeVisible();
   await expect(viewerPage.getByText("No comments yet")).toBeVisible();
   // A viewer can't change the board but can comment.
-  await expect(viewerPage.getByText(/Only the owner and partner can change it/)).toBeVisible();
+  await expect(viewerPage.getByText("View only", { exact: true })).toBeVisible();
 
   // Empty text is explained and nothing is posted.
   await viewerPage.getByRole("button", { name: "Post comment" }).click();
@@ -94,21 +94,27 @@ test("a viewer comments, edits and deletes their own comment; the owner moderate
 
   // Markup is shown as plain text, never executed.
   const xss = '<img src=x onerror="window.__pwned=1"> peonies please';
-  await viewerPage.getByLabel(/^Add a comment/).fill(xss);
+  await viewerPage.getByRole("textbox", { name: /^Add a comment/ }).fill(xss);
   await viewerPage.getByRole("button", { name: "Post comment" }).click();
   const mine = viewerPage.getByRole("listitem").filter({ hasText: "peonies please" });
   await expect(mine).toBeVisible();
   await expect(mine.getByText(xss, { exact: true })).toBeVisible();
   await expect(mine.getByText("cm-viewer person")).toBeVisible();
   expect(await viewerPage.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
-  await expect(viewerPage.getByLabel(/^Add a comment/)).toHaveValue("");
+  await expect(viewerPage.getByRole("textbox", { name: /^Add a comment/ })).toHaveText("");
 
   // Edit.
   await mine.getByRole("button", { name: "Edit" }).click();
-  await viewerPage.getByLabel("Edit your comment").fill("Peonies, please, in blush");
+  const edit = viewerPage.getByRole("textbox", { name: /Edit your comment/ });
+  await edit.fill("Peonies, please, in blush");
+  await edit.press("ControlOrMeta+a");
+  await mine.getByRole("button", { name: "Bold", exact: true }).click();
   await viewerPage.getByRole("button", { name: "Save", exact: true }).click();
   const edited = viewerPage.getByRole("listitem").filter({ hasText: "Peonies, please, in blush" });
   await expect(edited).toBeVisible();
+  await expect(
+    edited.locator("strong").filter({ hasText: "Peonies, please, in blush" }),
+  ).toBeVisible();
   await expect(edited.getByText(/edited/)).toBeVisible();
 
   // The owner sees it, can delete it as a moderator, and cannot edit it.
@@ -117,7 +123,9 @@ test("a viewer comments, edits and deletes their own comment; the owner moderate
   await signInViaUi(ownerPage, owner);
   await ownerPage.goto(`/app/${wedding}/design/${board}`);
   const seen = ownerPage.getByRole("listitem").filter({ hasText: "Peonies, please, in blush" });
-  await expect(seen).toBeVisible();
+  await expect(
+    seen.locator("strong").filter({ hasText: "Peonies, please, in blush" }),
+  ).toBeVisible();
   await expect(seen.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await seen.getByRole("button", { name: "Delete" }).click();
   await expect(seen.getByText(/can.t be undone/)).toBeVisible();
@@ -128,7 +136,7 @@ test("a viewer comments, edits and deletes their own comment; the owner moderate
   await expect(ownerPage.getByText("No comments yet")).toBeVisible();
 
   // A viewer's own comment can be deleted by them; others' comments show no controls.
-  await ownerPage.getByLabel(/^Add a comment/).fill("Owner note");
+  await ownerPage.getByRole("textbox", { name: /^Add a comment/ }).fill("Owner note");
   await ownerPage.getByRole("button", { name: "Post comment" }).click();
   // Wait for the save to finish before the viewer reloads, otherwise the reload can beat it.
   await expect(ownerPage.getByRole("listitem").filter({ hasText: "Owner note" })).toBeVisible();

@@ -5,6 +5,7 @@
  * the token RPC (`rsvp_submit`) stays the authority on what is saved.
  */
 
+import { plainNote, RICH_NOTE_PREFIX } from "@/domain/notes/rich-notes";
 import {
   cleanAnswers,
   missingRequired,
@@ -265,7 +266,7 @@ export function skippedNotes(facts: RsvpFacts, draft: RsvpDraft): string[] {
 }
 
 export type StepProblem = {
-  field: "attendance" | "plusOneName" | "questions";
+  field: "attendance" | "plusOneName" | "details" | "questions";
   message: string;
   /** For "questions": the input to focus, as `${personId}:${questionKey}`. */
   target?: string;
@@ -291,6 +292,15 @@ export function validateStep(
     if (name.length > PLUS_ONE_NAME_MAX) {
       return { field: "plusOneName", message: `Use ${PLUS_ONE_NAME_MAX} characters or fewer.` };
     }
+  }
+  const tooLong = (d: DetailsDraft) =>
+    d.dietary.length > DETAILS_MAX || d.accessibility.length > DETAILS_MAX;
+  if (
+    (step === "details" &&
+      attending(facts, draft).some((person) => tooLong(detailsOf(draft, person.id)))) ||
+    (step === "plusOne" && draft.plusOne.bringing && tooLong(draft.plusOne))
+  ) {
+    return { field: "details", message: "Shorten the highlighted note before continuing." };
   }
   if (step === "questions" && facts.form) {
     for (const p of questionPeople(facts, draft)) {
@@ -347,8 +357,13 @@ function typedAnswers(facts: RsvpFacts, draft: RsvpDraft, personId: string): Sub
 
 /** Trimmed, non-blank answers only, cut to the stored limit. */
 export function cleanDetails(d: DetailsDraft): SubmittedDetails {
-  const dietary = d.dietary.trim().slice(0, DETAILS_MAX);
-  const accessibility = d.accessibility.trim().slice(0, DETAILS_MAX);
+  const limit = (raw: string) => {
+    const value = raw.trim();
+    if (value.length <= DETAILS_MAX) return value;
+    return (value.startsWith(RICH_NOTE_PREFIX) ? plainNote(value) : value).slice(0, DETAILS_MAX);
+  };
+  const dietary = limit(d.dietary);
+  const accessibility = limit(d.accessibility);
   return {
     ...(dietary !== "" && { dietary }),
     ...(accessibility !== "" && { accessibility }),
@@ -420,8 +435,8 @@ function typedAnswerLine(facts: RsvpFacts, a: SubmittedAnswers): string | null {
 /** What the guest is about to send, in their own words. Never used for text read back from the server. */
 function typedNotes(d: SubmittedDetails): string | null {
   const parts: string[] = [];
-  if (d.dietary) parts.push(`Food: ${d.dietary}`);
-  if (d.accessibility) parts.push(`Access: ${d.accessibility}`);
+  if (d.dietary) parts.push(`Food: ${plainNote(d.dietary)}`);
+  if (d.accessibility) parts.push(`Access: ${plainNote(d.accessibility)}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 

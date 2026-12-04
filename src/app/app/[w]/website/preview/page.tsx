@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { PublicSite } from "@/domain/website/site";
+import { GuestThemeScope } from "@/components/theme/guest-theme-scope";
 import { SiteView } from "@/features/website/site-view";
+import { loadGuestTheme } from "@/server/theme/guest-theme";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
 import { loadEventData } from "@/server/events/queries";
 import { loadSite } from "@/server/website/queries";
@@ -22,7 +24,11 @@ export default async function WebsitePreviewPage({ params }: { params: Promise<{
   const access = await requireWorkspace((await params).w);
   if (!hasCapability(access, "plan.edit")) notFound();
   const wid = access.wedding.id;
-  const [site, eventData] = await Promise.all([loadSite(wid), loadEventData(wid)]);
+  const [site, eventData, guestTheme] = await Promise.all([
+    loadSite(wid),
+    loadEventData(wid),
+    loadGuestTheme(wid),
+  ]);
   if (!site) notFound();
   const d = site.draft;
   // Same rule as publishing (app_private.site_snapshot), so the preview matches the public page.
@@ -70,10 +76,13 @@ export default async function WebsitePreviewPage({ params }: { params: Promise<{
           Back to the editor
         </Link>
       </p>
-      <SiteView
-        site={preview}
-        banner="Draft preview. Only you can see this page. Nothing here is public until you publish."
-      />
+      {/* Shown in the guests' theme, not the member's own (ADR-041). */}
+      <GuestThemeScope theme={guestTheme} className="min-h-0 rounded-card">
+        <SiteView
+          site={preview}
+          banner="Draft preview. Only you can see this page. Nothing here is public until you publish."
+        />
+      </GuestThemeScope>
     </div>
   );
 }

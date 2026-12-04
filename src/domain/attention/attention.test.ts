@@ -145,7 +145,7 @@ describe("computeAttention: seating", () => {
     );
     expect(kinds(items)).toEqual(["seats_missing"]);
     expect(items[0]?.title).toContain("5 guests without a seat");
-    expect(items[0]?.path).toBe("seating/e1");
+    expect(items[0]?.path).toBe("plan/events/e1/seating");
   });
   it("turns a stored release into a check item with the count, and keeps its row id", () => {
     const one = computeAttention(

@@ -150,7 +150,9 @@ export function TrayButton({
     const frame = window.requestAnimationFrame(() => setVisible(true));
     const target =
       (initialFocus ? dialog.querySelector<HTMLElement>(initialFocus) : null) ??
-      dialog.querySelector<HTMLElement>("input:not([type=hidden]), textarea, select");
+      dialog.querySelector<HTMLElement>(
+        "input:not([type=hidden]), textarea, select, [contenteditable=true]",
+      );
     target?.focus({ preventScroll: true });
     return () => window.cancelAnimationFrame(frame);
     // Only when the tray opens; a later change of `initialFocus` must not move focus.
@@ -232,7 +234,7 @@ export function TrayButton({
           if (event.target === event.currentTarget) close();
         }}
         className={cn(
-          "fixed m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto border border-border-hairline bg-surface p-0 text-ink shadow-ambient-sm backdrop:bg-ink/40",
+          "fixed m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto border border-border-hairline bg-surface p-0 text-ink shadow-ambient-sm backdrop:bg-scrim",
           // Phones: a bottom sheet.
           "inset-x-0 top-auto bottom-0 translate-y-full rounded-t-card",
           "transition-transform duration-200 ease-out data-[state=open]:translate-y-0",

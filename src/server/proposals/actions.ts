@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -11,6 +12,14 @@ import {
   type RawLineInput,
   type RawProposalInput,
 } from "@/domain/proposals/input";
+import {
+  defaultTitleFromName,
+  quoteFileLimitError,
+  sanitizeDisplayName,
+  validateFileBytes,
+} from "@/domain/documents/validate";
+import { storeValidatedDocument } from "@/server/documents/upload";
+import { createAdminClient } from "@/server/supabase/admin";
 import { MOVABLE_STAGES } from "@/domain/proposals/stages";
 import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard";
 import { createUserClient } from "@/server/supabase/server";
@@ -23,7 +32,7 @@ export type ProposalActionState =
   | {
       status: "error";
       message: string;
-      fieldErrors: Partial<Record<ProposalField | LineField, string>>;
+      fieldErrors: Partial<Record<ProposalField | LineField | "quoteFiles", string>>;
       values: Record<string, string>;
     };
 
@@ -33,7 +42,7 @@ const idemKey = z.string().min(8).max(128);
 
 function fail(
   message: string,
-  fieldErrors: Partial<Record<ProposalField | LineField, string>> = {},
+  fieldErrors: Partial<Record<ProposalField | LineField | "quoteFiles", string>> = {},
   values: Record<string, string> = {},
 ): ProposalActionState {
   return { status: "error", message, fieldErrors, values };
@@ -182,16 +191,94 @@ export async function createProposal(
   const parsed = parseProposalInput(values as RawProposalInput);
   if (!parsed.ok) return fail("Please check the highlighted details.", parsed.errors, values);
 
+  const { workspaceId, candidateId, key } = ids.data;
+  const entries = form.getAll("quoteFiles");
+  const files = entries.filter((entry): entry is File => entry instanceof File);
+  const fileError = (message: string) =>
+    fail("Check the quote files and try again.", { quoteFiles: message }, values);
+  if (files.length !== entries.length) return fileError("Choose valid files to upload.");
+  const limitError = quoteFileLimitError(files);
+  if (limitError) return fileError(limitError);
+
   const supabase = await createUserClient();
-  const { data, error } = await supabase.rpc("create_proposal", {
-    p_wedding: ids.data.workspaceId,
-    p_candidate: ids.data.candidateId,
-    p_idempotency_key: ids.data.key,
+  const args = {
+    p_wedding: workspaceId,
+    p_candidate: candidateId,
+    p_idempotency_key: key,
     ...proposalArgs(parsed.value),
-  });
-  if (error || !data) return fail(friendlyProposalError(error ?? {}), {}, values);
+  };
+  const documents: string[] = [];
+  if (files.length > 0) {
+    try {
+      await requireCapability(workspaceId, "budget.manage");
+    } catch (error) {
+      if (error instanceof ForbiddenError)
+        return fileError("You don't have permission to upload private files.");
+      throw error;
+    }
+    const admin = createAdminClient();
+    if (!admin) return fileError("Private file uploads are unavailable.");
+    const candidate = await supabase
+      .from("candidates")
+      .select("id")
+      .eq("wedding_id", workspaceId)
+      .eq("id", candidateId)
+      .is("archived_at", null)
+      .maybeSingle();
+    if (candidate.error || !candidate.data) {
+      return fail(friendlyProposalError(candidate.error ?? { code: "55000" }), {}, values);
+    }
+
+    // Check the entire batch before storing any files. Stable intent keys make retries safe.
+    const validated = [];
+    for (const file of files) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const checked = validateFileBytes(bytes, file.type);
+      if (!checked.ok) return fileError(checked.reason);
+      validated.push({ file, bytes, mime: checked.mime });
+    }
+    for (const [index, { file, bytes, mime }] of validated.entries()) {
+      const fileKey = createHash("sha256")
+        .update(JSON.stringify([candidateId, key, index]))
+        .digest("hex");
+      const uploaded = await storeValidatedDocument(supabase, admin, {
+        workspaceId,
+        key: fileKey,
+        kind: "proposal",
+        title: defaultTitleFromName(file.name),
+        displayName: sanitizeDisplayName(file.name),
+        bytes,
+        mime,
+      });
+      if (!uploaded.ok) {
+        return fileError(
+          documents.length > 0
+            ? `${uploaded.message} Files already stored can be attached using Attach existing file.`
+            : uploaded.message,
+        );
+      }
+      documents.push(uploaded.documentId);
+    }
+  }
+
+  const { data, error } =
+    documents.length > 0
+      ? await supabase.rpc("create_proposal_with_documents", { ...args, p_documents: documents })
+      : await supabase.rpc("create_proposal", args);
+  if (error || !data) {
+    return fail(
+      documents.length > 0
+        ? `${friendlyProposalError(error ?? {})} Files already stored can be attached using Attach existing file.`
+        : friendlyProposalError(error ?? {}),
+      {},
+      values,
+    );
+  }
   refresh(ids.data.workspaceId);
-  redirect(`/app/${ids.data.workspaceId}/discover/${ids.data.candidateId}/quotes/${data}`);
+  // The new quote opens on the Quotes tab with the Add a cost tray ready.
+  redirect(
+    `/app/${ids.data.workspaceId}/discover/${ids.data.candidateId}?tab=quotes&quote=${data}&addCost=1`,
+  );
 }
 
 export async function updateProposal(
@@ -278,7 +365,7 @@ export async function archiveProposal(
   });
   if (error) return fail(friendlyProposalError(error));
   refresh(parsed.data.workspaceId);
-  redirect(`/app/${parsed.data.workspaceId}/discover/${parsed.data.candidateId}`);
+  redirect(`/app/${parsed.data.workspaceId}/discover/${parsed.data.candidateId}?tab=quotes`);
 }
 
 // ---------------------------------------------------------------- lines

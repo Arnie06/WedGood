@@ -51,13 +51,13 @@ export default async function CheckInPage({
 
   return (
     <div className="max-w-3xl space-y-6" data-testid="checkin-page">
-      <header className="space-y-3">
+      <header className="workspace-page-summary space-y-3">
         <p>
           <Link href={`${base}/plan/day-of/${eventId}`} className={linkRow}>
             Back to the {label.name} agenda
           </Link>
         </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Check-in for {label.name}
         </h1>
         <p className="text-body-lg text-ink-muted">

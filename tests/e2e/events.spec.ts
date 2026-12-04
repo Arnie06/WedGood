@@ -38,12 +38,14 @@ async function appUser(label: string): Promise<TestUser> {
   return { id: data.user.id, email, client };
 }
 
-async function signInViaUi(page: Page, user: { email: string }) {
-  await page.goto("/sign-in");
+async function signInViaUi(page: Page, user: { email: string }, next?: string) {
+  await page.goto(next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in");
   await page.getByLabel(/^Email/).fill(user.email);
   await page.getByLabel(/^Password/).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+  await page.waitForURL((url) =>
+    next ? url.pathname === next : !url.pathname.startsWith("/sign-in"),
+  );
 }
 
 async function rpc<T>(
@@ -154,7 +156,7 @@ async function join(owner: TestUser, w: string, role: "viewer" | "partner", labe
   return user;
 }
 
-test("the event page pulls who, meals, seating and agenda together, and is reachable from Guests, Seating and Home", async ({
+test("the event page has a header of key facts and tabs that swap the panel below, and is reachable from Guests, Seating and Home", async ({
   page,
 }) => {
   const f = await setup("event-hub");
@@ -166,8 +168,40 @@ test("the event page pulls who, meals, seating and agenda together, and is reach
   await page.getByRole("link", { name: "Reception", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}$`));
   await expect(page.getByRole("heading", { name: "Reception", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("listitem"),
+  ).toHaveText(["Home", "Plan", "Events", "Event details"]);
 
-  // Counts: 3 invited, 2 attending, 1 waiting; planning number is yes plus waiting until the reply date.
+  // The header card: key facts, always above the tabs.
+  const header = page.getByTestId("event-header");
+  await expect(header.getByTestId("fact-rsvps")).toContainText(
+    "2 attending · 1 waiting · 0 not attending",
+  );
+  await expect(header.getByTestId("fact-rsvps")).toContainText("of 3 invited");
+  await expect(header.getByTestId("fact-planning")).toContainText("3 people");
+  await expect(header.getByTestId("fact-time")).toContainText(/\d:\d\d [AP]M/);
+  await expect(header.getByTestId("fact-venue")).toContainText("Not chosen yet");
+  const tabs = page.getByRole("navigation", { name: "Reception sections" });
+  // Shuttles follows only when GUEST_SHUTTLES is on.
+  await expect(tabs.getByRole("link").first()).toHaveText("Venue");
+  expect((await tabs.getByRole("link").allInnerTexts()).slice(0, 7)).toEqual([
+    "Venue",
+    "Vendors",
+    "Guests",
+    "Meals",
+    "Seating",
+    "Agenda",
+    "Budget",
+  ]);
+  await expect(tabs.getByRole("link", { name: "Venue" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("where-empty")).toContainText("No place chosen yet.");
+
+  // Guests tab. Counts: 3 invited, 2 attending, 1 waiting; planning number is yes plus waiting until
+  // the reply date.
+  await tabs.getByRole("link", { name: "Guests" }).click();
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}/guests$`));
+  await expect(tabs.getByRole("link", { name: "Guests" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Reception", level: 1 })).toBeVisible();
   const strip = page.getByTestId("count-strip");
   const figures = strip.getByLabel("Responses for Reception");
   await expect(figures).toContainText("Invited3");
@@ -177,56 +211,149 @@ test("the event page pulls who, meals, seating and agenda together, and is reach
   await expect(page.getByTestId("planning-number")).toHaveText(
     /Planning for 3 people: 2 attending \+ 1 still waiting, not counting 1 plus-one place not named yet\./,
   );
-  await expect(page.getByTestId("meal-totals")).toContainText("Chicken: 1");
-  await expect(page.getByText("1 attending guest hasn't chosen a meal yet.")).toBeVisible();
-  await expect(page.getByTestId("seating-totals")).toContainText(
-    "1 of 2 attending guests have a seat. 1 still needs one.",
+
+  // Meals tab, by keyboard: the meal plan opens in the panel.
+  await tabs.getByRole("link", { name: "Meals" }).press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}/meals$`));
+  const plan = page.getByTestId("meal-plan");
+  await expect(plan.getByRole("region", { name: "Chicken · 1" })).toContainText("Ada Example");
+  await expect(page.getByTestId("meal-plan-summary")).toHaveText(
+    "2 attending, 1 still needs to choose.",
   );
-  await expect(page.getByTestId("agenda-preview")).toContainText("Cocktail hour");
-  // REL-07: with no vendor saved or assigned, the card says so and offers no empty assign button.
+
+  // Agenda tab: the full agenda, editable in place.
+  await tabs.getByRole("link", { name: "Agenda" }).click();
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}/agenda$`));
+  await expect(page.getByRole("heading", { name: "Cocktail hour" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add to the agenda" })).toBeVisible();
+
+  // Vendors tab. REL-07: with no vendor saved or assigned, it says so and offers no empty assign
+  // button.
+  await tabs.getByRole("link", { name: "Vendors" }).click();
   await expect(page.getByRole("heading", { name: "Vendors at this event" })).toBeVisible();
   await expect(page.getByTestId("vendors-empty")).toContainText("No vendors assigned yet.");
   await expect(page.getByRole("button", { name: /Assign vendors/ })).toHaveCount(0);
 
-  // From Guests and Seating.
-  await page.goto(`/app/${f.w}/guests`);
-  await page.getByRole("link", { name: "Events", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Events", level: 1 })).toBeVisible();
-  await page.goto(`/app/${f.w}/seating/${f.reception}`);
-  await page.getByRole("link", { name: "Event page" }).click();
-  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}$`));
+  // Budget tab.
+  await tabs.getByRole("link", { name: "Budget" }).click();
+  await expect(page.getByTestId("event-budget")).toBeVisible();
 
-  // Links out to the editors.
-  await expect(page.getByRole("link", { name: /Open the seating plan/ })).toHaveAttribute(
-    "href",
-    `/app/${f.w}/seating/${f.reception}`,
+  // From Guests: the guest list sits in the Guests section, and Plan opens Events.
+  await page.goto(`/app/${f.w}/guests`);
+  const workspaceNav = page.getByRole("navigation", { name: "Workspace" });
+  await expect(workspaceNav.getByRole("button", { name: "Guests pages" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
   );
-  await expect(page.getByRole("link", { name: /Open the agenda/ })).toHaveAttribute(
-    "href",
-    `/app/${f.w}/plan/day-of/${f.reception}`,
-  );
+  await workspaceNav.getByRole("button", { name: "Plan pages" }).click();
+  await workspaceNav.getByRole("link", { name: "Events", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Events", level: 1 })).toBeVisible();
+
+  // Seating tab: the event's chart opens in the panel, under the same header.
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/seating`);
+  await expect(page.getByRole("heading", { name: "Reception", level: 1 })).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Reception sections" })
+      .getByRole("link", { name: "Seating" }),
+  ).toHaveAttribute("aria-current", "page");
 });
 
-test("switch events with the keyboard, and edit an event on its page", async ({ page }) => {
+test("meals are set up on each event, and the Meals page gathers every event's meal plan", async ({
+  page,
+}) => {
+  const f = await setup("meals-index");
+  await signInViaUi(page, f.owner);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/app/${f.w}/plan/meals`);
+    await expect(page.getByRole("heading", { name: "Meals", level: 1 })).toBeVisible();
+    // Only events with meal choices get a card; the rest are offered a set-up link.
+    const cards = page.getByTestId("meals-index").locator("> li");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Reception");
+    // Meal rows line up name and number, and always add up to the number attending.
+    const totals = cards.getByTestId("meal-totals");
+    await expect(totals.locator("> div").filter({ hasText: "Chicken" })).toHaveText(/Chicken\s*1/);
+    await expect(totals.locator("> div").filter({ hasText: "Not chosen yet" })).toHaveText(
+      /Not chosen yet\s*1/,
+    );
+    await expect(cards).toContainText("1 to choose");
+    await expect(
+      page
+        .getByTestId("events-without-meals")
+        .getByRole("link", { name: "Set up meals for Ceremony" }),
+    ).toHaveAttribute("href", `/app/${f.w}/plan/events/${f.ceremony}/meals`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  const axeIndex = await new AxeBuilder({ page }).analyze();
+  expect(axeIndex.violations).toEqual([]);
+  const reception = page.getByTestId("meals-index").locator("> li");
+  await expect(reception.getByRole("link", { name: /Event page/ })).toHaveAttribute(
+    "href",
+    `/app/${f.w}/plan/events/${f.reception}`,
+  );
+
+  // The event's meal plan: who chose what, and where the choices are set up.
+  await reception.getByRole("link", { name: /Open the meal plan/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}/meals$`));
+  await expect(
+    page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("listitem"),
+  ).toHaveText(["Home", "Plan", "Events", "Event details", "Meal plan"]);
+  const plan = page.getByTestId("meal-plan");
+  await expect(plan.getByRole("region", { name: "Chicken · 1" })).toContainText("Ada Example");
+  await expect(plan.getByRole("region", { name: "No choice yet · 1" })).toContainText("Bo Example");
+  await page.getByLabel("Add a meal choice").fill("Fish");
+  await page.getByRole("button", { name: "Add meal choice" }).click();
+  await expect(page.getByText("Added Fish.")).toBeVisible();
+  await expect(plan.getByRole("region", { name: "Fish · 0" })).toBeVisible();
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  }
+
+  // The event page and Invitations both lead here instead of holding their own copy.
+  await page.goto(`/app/${f.w}/guests/invitations?tab=event-${f.reception}`);
+  await expect(page.getByRole("link", { name: "Meal choices (2) for Reception" })).toHaveAttribute(
+    "href",
+    `/app/${f.w}/plan/events/${f.reception}/meals`,
+  );
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Reception sections" })
+      .getByRole("link", { name: "Meals" }),
+  ).toHaveAttribute("href", `/app/${f.w}/plan/events/${f.reception}/meals`);
+  // The all-events Meals page is listed under Guests.
+  const rail = page.getByRole("navigation", { name: "Workspace" });
+  await rail.getByRole("button", { name: "Guests pages" }).click();
+  await rail.getByRole("link", { name: "Meals", exact: true }).click();
+  await expect(page).toHaveURL(/\/plan\/meals$/);
+});
+
+test("an event page has no event switcher, and an event can be edited on its page", async ({
+  page,
+}) => {
   const f = await setup("event-switch");
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/agenda`);
 
-  const nav = page.getByRole("navigation", { name: "Events" });
-  await expect(nav.getByRole("link", { name: "Reception" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await nav.getByRole("link", { name: "Ceremony" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.ceremony}$`));
+  // Each event is reached from the Events page; the event page has no switcher between events.
+  await expect(page.getByRole("navigation", { name: "Events", exact: true })).toHaveCount(0);
+  await page.goto(`/app/${f.w}/plan/events/${f.ceremony}/agenda`);
   await expect(page.getByRole("heading", { name: "Ceremony", level: 1 })).toBeVisible();
-  await expect(page.getByText("No agenda yet. Add what happens and when.")).toBeVisible();
-  await expect(page.getByText("No meal choices yet.")).toBeVisible();
+  await expect(page.getByText("Nothing on this agenda yet.")).toBeVisible();
+  await expect(page.getByTestId("fact-time")).toContainText("Set by the agenda");
 
-  // Change how the Reception counts guests: the planning number follows.
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  // Change how the Reception counts guests: the planning number follows, in the header and the tab.
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/guests`);
   await page.getByRole("button", { name: "Edit event" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit event" });
   await dialog.getByLabel("Planning number").selectOption("yes");
@@ -246,9 +373,10 @@ test("switch events with the keyboard, and edit an event on its page", async ({ 
     .getByRole("button", { name: "Save event" })
     .click();
   await expect(page.getByTestId("planning-number")).toContainText("Planning for 3 people");
+  await expect(page.getByTestId("fact-planning")).toContainText("3 people");
 
   // The invitations page shows the same numbers and no longer carries the edit tray.
-  await page.goto(`/app/${f.w}/guests/invitations`);
+  await page.goto(`/app/${f.w}/guests/invitations?tab=event-${f.reception}`);
   await expect(page.getByRole("button", { name: "Edit event" })).toHaveCount(0);
   await expect(page.getByTestId("planning-number").first()).toBeVisible();
   await page.getByRole("link", { name: /Open the event page for Reception/ }).click();
@@ -267,13 +395,21 @@ test("a viewer sees only what their role allows, until the owner shares guest to
   await expect(page.getByRole("button", { name: "Add an event" })).toHaveCount(0);
   await expect(page.getByText("attending ·")).toHaveCount(0);
   await page.getByRole("link", { name: /Open the event page for Reception/ }).click();
+  await expect(page.getByTestId("fact-rsvps")).toContainText("Totals not shared with you");
+  await expect(page.getByTestId("fact-planning")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit event" })).toHaveCount(0);
+  const tabs = page.getByRole("navigation", { name: "Reception sections" });
+  await tabs.getByRole("link", { name: "Guests" }).click();
   await expect(page.getByTestId("totals-hidden")).toBeVisible();
   await expect(page.getByTestId("count-strip")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Meals" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Seating" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit event" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Invitations and answers/ })).toHaveCount(0);
-  await expect(page.getByTestId("agenda-preview")).toContainText("Cocktail hour");
+  await tabs.getByRole("link", { name: "Meals" }).click();
+  await expect(page.getByTestId("totals-hidden")).toBeVisible();
+  await expect(page.getByTestId("meal-totals")).toHaveCount(0);
+  await tabs.getByRole("link", { name: "Seating" }).click();
+  await expect(page.getByTestId("seating-totals")).toHaveCount(0);
+  await tabs.getByRole("link", { name: "Agenda" }).click();
+  await expect(page.getByRole("heading", { name: "Cocktail hour" })).toBeVisible();
   // The page never carries names.
   await expect(page.locator("body")).not.toContainText("Ada Example");
 
@@ -291,14 +427,22 @@ test("a viewer sees only what their role allows, until the owner shares guest to
 
   await page.context().clearCookies();
   await signInViaUi(page, viewer);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/guests`);
   await expect(page.getByTestId("count-strip")).toBeVisible();
   await expect(page.getByTestId("planning-number")).toContainText("Planning for 3 people");
-  await expect(page.getByTestId("meal-totals")).toContainText("Chicken: 1");
-  await expect(page.getByTestId("seating-totals")).toContainText("1 of 2");
+  await expect(page.getByTestId("fact-rsvps")).toContainText("2 attending");
   // Totals only: no links into the guest-level pages, and no names.
-  await expect(page.getByRole("link", { name: /Open the seating plan/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Invitations and answers/ })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("Ada Example");
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/meals`);
+  await expect(page.getByTestId("meal-totals")).toContainText("Chicken: 1");
+  await expect(page.getByText("1 attending guest hasn't chosen a meal yet.")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Ada Example");
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/seating`);
+  await expect(page.getByTestId("seating-totals")).toContainText(
+    "1 of 2 attending guests have a seat. 1 still needs one.",
+  );
+  await expect(page.getByText(/limited to the workspace owner/)).toBeVisible();
   await expect(page.locator("body")).not.toContainText("Ada Example");
   // The guest-level pages stay closed to them.
   await page.goto(`/app/${f.w}/guests/invitations`);
@@ -309,7 +453,7 @@ test("a partner can read totals but only the owner sees the sharing button", asy
   const f = await setup("event-partner");
   const partner = await join(f.owner, f.w, "partner", "event-partner-member");
   await signInViaUi(page, partner);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/guests`);
   await expect(page.getByTestId("count-strip")).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit event" })).toBeVisible();
   await page.goto(`/app/${f.w}/settings/members`);
@@ -326,11 +470,17 @@ test("the event pages have no accessibility violations and do not overflow at 32
     for (const [name, path] of [
       ["events-list", `/app/${f.w}/plan/events`],
       ["event-page", `/app/${f.w}/plan/events/${f.reception}`],
+      ["event-vendors-tab", `/app/${f.w}/plan/events/${f.reception}/vendors`],
+      ["event-guests-tab", `/app/${f.w}/plan/events/${f.reception}/guests`],
+      ["event-meals-tab", `/app/${f.w}/plan/events/${f.reception}/meals`],
+      ["event-seating-tab", `/app/${f.w}/plan/events/${f.reception}/seating`],
+      ["event-agenda-tab", `/app/${f.w}/plan/events/${f.reception}/agenda`],
+      ["event-budget-tab", `/app/${f.w}/plan/events/${f.reception}/budget`],
       ["event-page-empty", `/app/${f.w}/plan/events/${f.ceremony}`],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      for (const s of await page.locator("summary").all()) await s.click();
+      for (const s of await page.locator("summary:visible").all()) await s.click();
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
@@ -352,4 +502,58 @@ test("the event pages have no accessibility violations and do not overflow at 32
   const box = await page.getByRole("dialog", { name: "Edit event" }).boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+});
+
+test("edit one event guest list using the master list", async ({ page }) => {
+  const { owner, w, ceremony, reception } = await setup("event-roster");
+  const base = `/app/${w}`;
+  await page.setViewportSize({ width: 390, height: 900 });
+  await signInViaUi(page, owner, `${base}/plan/events/${ceremony}`);
+  await page
+    .getByRole("navigation", { name: "Ceremony sections" })
+    .getByRole("link", { name: "Guests" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Ceremony guest list" })).toBeVisible();
+  await expect(page.getByText("No guests invited yet")).toBeVisible();
+  await page.getByRole("button", { name: "Add guests" }).click();
+  const picker = page.getByRole("dialog", { name: "Add guests to Ceremony" });
+  const search = picker.getByRole("searchbox", { name: "Search the master guest list" });
+  await search.fill("Ada");
+  await picker.getByRole("checkbox", { name: "Ada Example" }).check();
+  await search.fill("BO");
+  await picker.getByRole("checkbox", { name: "Bo Example" }).check();
+  await expect(picker.getByRole("status")).toHaveText("2 selected");
+  await picker.getByRole("button", { name: "Add to event and create links" }).click();
+  for (const name of ["Ada Example", "Bo Example"]) {
+    const url = await picker.getByLabel(`Private link for ${name}`).inputValue();
+    const reply = await (await page.context().request.get(url)).text();
+    expect(reply).toContain(name);
+  }
+  await picker.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("link", { name: "Ada Example", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bo Example", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cy Example", exact: true })).toHaveCount(0);
+
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations.map((rule) => rule.id)).toEqual([]);
+    await page.screenshot({
+      path: `test-results/screenshots/${width}/event-roster.png`,
+      fullPage: true,
+    });
+  }
+
+  await page.goto(`${base}/plan/events/${reception}/guests`);
+  await page.getByRole("button", { name: "Remove Ada Example from event" }).click();
+  await page.getByRole("button", { name: "Remove from event", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Ada Example", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Cy Example", exact: true })).toBeVisible();
+  await page.goto(`${base}/plan/events/${ceremony}/guests`);
+  await expect(page.getByRole("link", { name: "Ada Example", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Master guest list" }).click();
+  await expect(page.getByText("Ada Example", { exact: true })).toBeVisible();
 });

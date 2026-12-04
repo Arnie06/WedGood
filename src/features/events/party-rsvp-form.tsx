@@ -107,13 +107,15 @@ export function PartyRsvpForm({ token, initial }: { token: string; initial: Rsvp
     const target =
       problem.field === "plusOneName"
         ? document.querySelector<HTMLElement>("#main input[aria-invalid='true']")
-        : problem.field === "questions"
-          ? document.querySelector<HTMLElement>(
-              `[data-question-target="${CSS.escape(`${problem.invitationId}-${problem.target ?? ""}`)}"]`,
-            )
-          : document.querySelector<HTMLElement>(
-              `[aria-describedby~="${ATTENDANCE_ERROR_ID}"] input`,
-            );
+        : problem.field === "details"
+          ? document.querySelector<HTMLElement>("#main [contenteditable][aria-invalid='true']")
+          : problem.field === "questions"
+            ? document.querySelector<HTMLElement>(
+                `[data-question-target="${CSS.escape(`${problem.invitationId}-${problem.target ?? ""}`)}"]`,
+              )
+            : document.querySelector<HTMLElement>(
+                `[aria-describedby~="${ATTENDANCE_ERROR_ID}"] input`,
+              );
     target?.focus();
   }, [problem]);
 

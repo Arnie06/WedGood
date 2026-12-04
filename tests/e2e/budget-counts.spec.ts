@@ -428,7 +428,7 @@ test("the event page shows the costs it prices, follows replies, and leaves othe
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/budget`);
   const card = page.getByTestId("event-budget");
   await expect(card.getByRole("heading", { name: "Budget" })).toBeVisible();
   // Only the Reception's own per-guest cost, priced by its three invited guests, as on the budget page.
@@ -455,7 +455,7 @@ test("the event page shows the costs it prices, follows replies, and leaves othe
   await expect(page.getByText("$95.00 × 2 guests · Reception planning number")).toBeVisible();
 
   // An event nobody's cost counts says so, never a made-up figure. Brunch has nobody invited yet.
-  await page.goto(`/app/${f.w}/plan/events/${brunch}`);
+  await page.goto(`/app/${f.w}/plan/events/${brunch}/budget`);
   await expect(page.getByTestId("event-budget-list").getByRole("listitem")).toHaveCount(1);
   await expect(page.getByTestId("event-budget")).toContainText("No one invited yet");
   const empty = await rpc<string>(
@@ -464,7 +464,7 @@ test("the event page shows the costs it prices, follows replies, and leaves othe
       p_event: { name: "Rehearsal", kind: "rehearsal" },
     }),
   );
-  await page.goto(`/app/${f.w}/plan/events/${empty}`);
+  await page.goto(`/app/${f.w}/plan/events/${empty}/budget`);
   await expect(page.getByTestId("event-budget-empty")).toContainText(
     "No cost is priced by this event's guests yet",
   );
@@ -498,7 +498,7 @@ test("a viewer sees the event's cost but no counts until the owner shares guest 
   await rpc(viewer.client.rpc("redeem_collaborator_invite", { p_token_hash: sha(raw) }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInViaUi(page, viewer);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/budget`);
   const card = page.getByTestId("event-budget");
   await expect(card).toContainText("$285.00");
   await expect(card).toContainText("$95.00 per guest, based on replies to Reception");
@@ -526,7 +526,7 @@ test("the event budget card is accessible and fits at 320, 390 and 1280", async 
   await signInViaUi(page, f.owner);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+    await page.goto(`/app/${f.w}/plan/events/${f.reception}/budget`);
     const card = page.getByTestId("event-budget");
     await expect(card).toContainText("minimum 120 applies");
     await card.scrollIntoViewIfNeeded();

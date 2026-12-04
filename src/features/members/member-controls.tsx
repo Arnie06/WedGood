@@ -300,7 +300,7 @@ export function EditorGrantsForm({
                       checked={checked.includes(area)}
                       disabled={blocked}
                       onChange={(e) => toggle(area, e.currentTarget.checked)}
-                      className="mt-1 size-5 shrink-0 accent-[var(--color-action-secondary)]"
+                      className="mt-1 size-5 shrink-0 accent-action-secondary"
                     />
                     <span>
                       <span className="font-semibold">{GRANT_LABELS[area].label}</span>

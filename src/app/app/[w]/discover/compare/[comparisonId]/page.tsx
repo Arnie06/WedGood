@@ -1,3 +1,5 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
+import { quoteHref } from "@/features/quotes/quote-list";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
@@ -68,8 +70,8 @@ export default async function ComparisonPage({
 
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile break-words md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           {cmp.title}
         </h1>
         <p className="text-body-md text-ink-muted">
@@ -107,7 +109,7 @@ export default async function ComparisonPage({
             {shortDate(decision.decidedAt.slice(0, 10))}. Nothing has been booked.
           </p>
           {decision.note && (
-            <p className="whitespace-pre-wrap text-body-md text-ink-muted">{decision.note}</p>
+            <RichNoteContent value={decision.note} className="text-body-md text-ink-muted" />
           )}
           {stale.length > 0 && (
             <p role="status" className="text-body-md font-semibold text-danger">
@@ -143,11 +145,7 @@ export default async function ComparisonPage({
               <OptionCard
                 key={o.id}
                 evaluation={o}
-                href={
-                  src?.candidate
-                    ? `${base}/discover/${src.candidate.id}/quotes/${o.proposalId}`
-                    : base
-                }
+                href={src?.candidate ? quoteHref(base, src.candidate.id, o.proposalId) : base}
                 currency={cmp.currency}
                 guests={cmp.guestCount}
                 chosen={decision?.chosenProposalId === o.proposalId}

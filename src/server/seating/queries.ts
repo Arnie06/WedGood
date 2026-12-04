@@ -400,3 +400,19 @@ export async function loadTableSeatTotals(workspaceId: string): Promise<Map<stri
   }
   return totals;
 }
+
+/** Existing event-owned charts, without guest names or assignments. */
+export async function loadSeatingLayouts(workspaceId: string) {
+  const supabase = await createUserClient();
+  const { data, error } = await supabase
+    .from("seating_layouts")
+    .select("event_id, revision, finalized_revision")
+    .eq("wedding_id", workspaceId);
+  if (error) throw new Error("Could not load seating charts");
+  return new Map(
+    data.map((layout) => [
+      layout.event_id,
+      { revision: layout.revision, finalizedRevision: layout.finalized_revision },
+    ]),
+  );
+}

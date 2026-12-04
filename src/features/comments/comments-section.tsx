@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import { Card } from "@/components/ui/card";
 import { canDeleteComment, type CommentKind } from "@/domain/comments/comment";
 import type { MembershipRole } from "@/domain/permissions";
@@ -49,7 +50,7 @@ export async function CommentsSection({
                     {c.edited && " · edited"}
                   </span>
                 </p>
-                <p className="whitespace-pre-wrap break-words text-body-md">{c.body}</p>
+                <RichNoteContent value={c.body} className="text-body-md" />
                 <CommentActions
                   workspaceId={workspaceId}
                   commentId={c.id}

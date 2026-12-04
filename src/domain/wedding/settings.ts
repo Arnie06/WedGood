@@ -19,6 +19,7 @@ export const SUPPORTED_CURRENCIES = [
 ] as const;
 
 export const MAX_GUEST_TARGET = 100_000;
+export const MAX_PARTNER_NAME = 80;
 export const MAX_BUDGET_MAJOR = 100_000_000;
 
 export type WeddingSettings = {
@@ -31,10 +32,21 @@ export type WeddingSettings = {
   targetBudgetMinor: number | null;
   targetGuestCount: number | null;
   location: string | null;
+  /** The couple's names, each optional. Neutral "partner" fields; no roles are stored. */
+  partnerOneName: string | null;
+  partnerTwoName: string | null;
 };
 
 export type SettingsField =
-  "name" | "date" | "timezone" | "baseCurrency" | "targetBudget" | "targetGuestCount" | "location";
+  | "name"
+  | "date"
+  | "timezone"
+  | "baseCurrency"
+  | "targetBudget"
+  | "targetGuestCount"
+  | "location"
+  | "partnerOneName"
+  | "partnerTwoName";
 
 export type SettingsParseResult =
   | { ok: true; value: WeddingSettings }
@@ -89,13 +101,34 @@ export function parseMajorToMinor(input: string, currency: string): number | nul
 }
 
 const clean = (value: string | null | undefined) => (value ?? "").trim();
+const oneLine = (value: string | null | undefined) => clean(value).replace(/\s+/g, " ");
+
+/** "Alex & Morgan" from whichever partner names are known, or "" when neither is. */
+export function coupleName(one: string | null | undefined, two: string | null | undefined): string {
+  return [oneLine(one), oneLine(two)].filter(Boolean).join(" & ");
+}
 
 export function parseSettingsInput(raw: RawSettingsInput): SettingsParseResult {
   const errors: Partial<Record<SettingsField, string>> = {};
 
-  const name = clean(raw.name).replace(/\s+/g, " ");
-  if (name.length === 0) errors.name = "Give your wedding a name, like “Alex & Morgan”.";
-  else if (name.length > 160) errors.name = "Use 160 characters or fewer.";
+  const partnerOneName = oneLine(raw.partnerOneName);
+  const partnerTwoName = oneLine(raw.partnerTwoName);
+  for (const [field, value] of [
+    ["partnerOneName", partnerOneName],
+    ["partnerTwoName", partnerTwoName],
+  ] as const) {
+    if ([...value].length > MAX_PARTNER_NAME) errors[field] = "Use 80 characters or fewer.";
+  }
+
+  // A blank wedding name falls back to the couple's names, so only one of them is needed.
+  const typedName = oneLine(raw.name);
+  const name = typedName || coupleName(partnerOneName, partnerTwoName);
+  if (name.length === 0) errors.name = "Add your names, or give your wedding a name.";
+  else if (name.length > 160) {
+    errors.name = typedName
+      ? "Use 160 characters or fewer."
+      : "Your names together are too long for a wedding name. Add a shorter one.";
+  }
 
   const dateText = clean(raw.date);
   let date: string | null = null;
@@ -140,6 +173,8 @@ export function parseSettingsInput(raw: RawSettingsInput): SettingsParseResult {
       targetBudgetMinor,
       targetGuestCount,
       location: locationText === "" ? null : locationText,
+      partnerOneName: partnerOneName === "" ? null : partnerOneName,
+      partnerTwoName: partnerTwoName === "" ? null : partnerTwoName,
     },
   };
 }

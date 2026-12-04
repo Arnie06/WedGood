@@ -45,17 +45,16 @@ async function signInViaUi(page: Page, user: { email: string }) {
   await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
 }
 
-test("seating with no events offers to create one right there", async ({ page }) => {
+test("seating with no charts directs the couple to Events", async ({ page }) => {
   const owner = await appUser("empty-seat");
   const wedding = await createWedding(owner, { name: "Empty Seating" });
   await signInViaUi(page, owner);
   await page.goto(`/app/${wedding}/seating`);
 
-  await expect(page.getByRole("heading", { name: "Create your first event" })).toBeVisible();
-  await expect(page.getByLabel(/^Event name/)).toHaveValue("Reception");
-  await page.getByRole("button", { name: "Create event" }).click();
-  await expect(page.getByRole("link", { name: /Open the seating plan/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Create your first event" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No seating charts yet" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create event" })).toHaveCount(0);
+  await page.getByRole("link", { name: "View events" }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/${wedding}/plan/events$`));
 });
 
 test("an empty budget leads with setup, then shows the summary with the breakdown folded", async ({

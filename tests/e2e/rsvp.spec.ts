@@ -75,14 +75,17 @@ test("owner creates an event, meals and a link; a guest answers without an accou
   await expect(page.getByText("Added Reception.").first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Reception", level: 2 })).toBeVisible();
 
-  await page.getByRole("button", { name: /^Meal choices \(/ }).click();
+  // Meals are set up on the event; the invitation asks about whatever the event offers.
+  await page.getByRole("link", { name: /^Meal choices \(0\)/ }).click();
+  await expect(page.getByRole("heading", { name: "Reception", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Meal choices", level: 2 })).toBeVisible();
   for (const meal of ["Chicken", "Vegetarian plate"]) {
     await page.getByLabel("Add a meal choice").fill(meal);
     await page.getByRole("button", { name: "Add meal choice" }).click();
     await expect(page.getByText(`Added ${meal}.`)).toBeVisible();
   }
 
-  await page.keyboard.press("Escape");
+  await page.goto(`/app/${wedding}/guests/invitations`);
   await page.getByRole("button", { name: "Invite guests", exact: true }).click();
   await page.getByLabel(/The Examples/).check();
   await page.getByLabel("Plus-ones allowed").selectOption("1");
@@ -230,7 +233,7 @@ test("invitation pages pass axe and reflow at 320px and 1280px", async ({ page, 
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       if (name === "invitations") {
-        for (const s of await page.locator("summary").all()) await s.click();
+        for (const s of await page.locator("summary:visible").all()) await s.click();
       }
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

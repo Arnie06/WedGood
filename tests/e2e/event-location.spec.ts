@@ -38,12 +38,14 @@ async function appUser(label: string): Promise<TestUser> {
   return { id: data.user.id, email, client };
 }
 
-async function signInViaUi(page: Page, user: { email: string }) {
-  await page.goto("/sign-in");
+async function signInViaUi(page: Page, user: { email: string }, next?: string) {
+  await page.goto(next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in");
   await page.getByLabel(/^Email/).fill(user.email);
   await page.getByLabel(/^Password/).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+  await page.waitForURL((url) =>
+    next ? url.pathname === next : !url.pathname.startsWith("/sign-in"),
+  );
 }
 
 async function rpc<T>(
@@ -182,7 +184,7 @@ test("choose a venue and space, see the fit, then move it and review what change
   await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
 
   await expect(page.getByTestId("where-empty")).toContainText("No place chosen yet.");
-  await page.getByRole("button", { name: "Choose a place" }).click();
+  await page.getByRole("button", { name: "Choose a venue" }).click();
   let dialog = page.getByRole("dialog", { name: /Where is Reception/ });
   // The space picker waits for a venue.
   await expect(dialog.getByLabel("Space at this venue")).toBeDisabled();
@@ -199,7 +201,7 @@ test("choose a venue and space, see the fit, then move it and review what change
   await expect(page.getByTestId("where-fit")).toContainText("Fits 3 of 110");
 
   // Move to the Library: the review lists tables, the planning number and the agenda place.
-  await page.getByRole("button", { name: "Change place" }).click();
+  await page.getByRole("button", { name: "Change venue" }).click();
   dialog = page.getByRole("dialog", { name: /Where is Reception/ });
   await dialog.getByLabel("Venue", { exact: true }).selectOption({ label: "Rose Hall" });
   await expect(
@@ -227,7 +229,7 @@ test("choose a venue and space, see the fit, then move it and review what change
   expect(item.location).toBe("Rose Hall terrace");
 
   // The seating header shows both numbers and warns about the gap.
-  await page.goto(`/app/${f.w}/seating/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/seating`);
   await expect(page.getByTestId("room-capacity")).toHaveText("Tables seat 8 · Library seats 2");
   await expect(
     page.getByText(/Your tables have 8 seats, which is more than the 2 Library holds\./),
@@ -262,7 +264,7 @@ test("a removed space is shown as no longer at the venue, and the picker starts 
   await expect(summary).toContainText("Choose a current place to compare capacity.");
   await expect(page.getByTestId("where-fit")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Change place" }).click();
+  await page.getByRole("button", { name: "Change venue" }).click();
   const dialog = page.getByRole("dialog", { name: /Where is Reception/ });
   await expect(dialog.getByText(/Library \(no longer at this venue\)/)).toBeVisible();
   await expect(dialog.getByLabel("Space at this venue")).toHaveValue("");
@@ -277,7 +279,7 @@ test("add, edit and remove a space on the venue page", async ({ page }) => {
   const f = await setup("loc-spaces");
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/discover/${f.barn}`);
+  await page.goto(`/app/${f.w}/discover/${f.barn}?tab=spaces`);
 
   const spaces = page.getByTestId("spaces");
   await expect(spaces).toContainText("Terrace");
@@ -336,9 +338,11 @@ test("a viewer sees the place and spaces but cannot change them, and the fit sta
   await expect(summary).toContainText("Terrace");
   await expect(summary).toContainText("Room for 110 (from the space).");
   await expect(page.getByTestId("where-fit")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Change place|Choose a place/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Change venue|Choose a venue|Remove venue/ }),
+  ).toHaveCount(0);
 
-  await page.goto(`/app/${f.w}/discover/${f.barn}`);
+  await page.goto(`/app/${f.w}/discover/${f.barn}?tab=spaces`);
   await expect(page.getByTestId("spaces")).toContainText("Terrace");
   await expect(page.getByRole("button", { name: "Add a space" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Edit Terrace/ })).toHaveCount(0);
@@ -381,7 +385,7 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
     }
     // The location tray with a review showing.
     await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
-    await page.getByRole("button", { name: "Change place" }).click();
+    await page.getByRole("button", { name: "Change venue" }).click();
     const dialog = page.getByRole("dialog", { name: /Where is Reception/ });
     await dialog.getByLabel("Venue", { exact: true }).selectOption({ label: "Rose Hall" });
     await dialog.getByLabel("Space at this venue").selectOption({ label: "Library (seats 2)" });
@@ -402,4 +406,67 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
     await page.screenshot({ path: `test-results/screenshots/${width}/event-where-tray.png` });
     await page.keyboard.press("Escape");
   }
+});
+
+test("remove the venue from the Venue tab: what changes is shown first, then the header follows", async ({
+  page,
+}) => {
+  const f = await setup("loc-remove");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await signInViaUi(page, f.owner);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.getByRole("button", { name: "Choose a venue" }).click();
+  const choose = page.getByRole("dialog", { name: /Where is Reception/ });
+  await choose.getByLabel("Venue", { exact: true }).selectOption({ label: "Old Barn" });
+  await choose.getByRole("button", { name: "Save place" }).click();
+  await expect(page.getByText("Place saved.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("fact-venue")).toHaveText(/Old Barn/);
+  await expect(page.getByRole("heading", { level: 2, name: "Old Barn" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Remove venue" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove the venue from Reception?" });
+  // No pickers: only what changes, and the confirm.
+  await expect(remove.getByLabel("Venue", { exact: true })).toHaveCount(0);
+  await expect(remove).toContainText("Old Barn will no longer be this event's place.");
+  await expect(remove.getByTestId("location-impact")).toBeVisible();
+  await remove.getByRole("button", { name: "Remove venue" }).click();
+  await expect(page.getByTestId("where-empty")).toContainText("No place chosen yet.");
+  await expect(page.getByTestId("fact-venue")).toHaveText(/Not chosen yet/);
+});
+
+test("the Venue tab shows the venue's photo", async ({ page }) => {
+  const f = await setup("loc-photo");
+  await rpc(
+    f.owner.client.rpc("set_event_location", {
+      p_wedding: f.w,
+      p_event: f.reception,
+      p_expected_version: 0,
+      p_candidate: f.barn,
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 900 });
+  await signInViaUi(page, f.owner, `/app/${f.w}/plan/events/${f.reception}`);
+  // No photo yet: nothing to show.
+  await expect(page.locator(`img[src*="/${f.barn}/photo/"]`)).toHaveCount(0);
+
+  await page.goto(`/app/${f.w}/discover/${f.barn}?tab=spaces`);
+  await page.getByRole("button", { name: "Add photo" }).click();
+  const tray = page.getByRole("dialog", { name: "Venue photo" });
+  await tray.getByLabel("Upload a photo").setInputFiles({
+    name: "barn.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await tray.getByRole("button", { name: "Save photo" }).click();
+  await expect(tray).toBeHidden();
+
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  const photo = page.locator(`img[src*="/${f.barn}/photo/"]`);
+  await expect
+    .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
 });

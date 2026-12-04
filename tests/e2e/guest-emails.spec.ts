@@ -144,9 +144,9 @@ test("the owner prepares, reads and approves one email; nothing is claimed as de
   await page.context().clearCookies();
   await signIn(page, owner);
 
-  await page.goto(`/app/${wedding}/guests`);
+  await page.goto(`/app/${wedding}/guests/overview`);
   await page
-    .getByRole("navigation", { name: "Guest tools" })
+    .getByRole("navigation", { name: "Workspace" })
     .getByRole("link", { name: "Guest emails" })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Guest emails" })).toBeVisible();

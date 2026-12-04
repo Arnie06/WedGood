@@ -1,10 +1,10 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { ALLOCATION_ROWS, INSTALLMENT_ROWS } from "@/domain/ledger/input";
 import {
@@ -353,10 +353,9 @@ export function PaymentForm({
         defaultValue={v("externalRef")}
         error={errors.externalRef}
       />
-      <TextAreaField
+      <RichNoteField
         label="Note"
         name="note"
-        rows={2}
         maxLength={500}
         defaultValue={v("note")}
         error={errors.note}
@@ -465,10 +464,9 @@ export function InvoiceForm({
           error={errors.dueOn}
         />
       </div>
-      <TextAreaField
+      <RichNoteField
         label="Note"
         name="note"
-        rows={2}
         maxLength={500}
         defaultValue={v("note")}
         error={errors.note}

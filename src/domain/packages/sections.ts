@@ -1,3 +1,4 @@
+import { plainNote } from "@/domain/notes/rich-notes";
 import type { BudgetSummary } from "@/domain/budget/summary";
 import { formatDateOnly, isDateOnly } from "@/domain/dates/date-only";
 import { EVENT_KIND_LABELS, type EventKind } from "@/domain/events/event";
@@ -255,7 +256,7 @@ function timeline(i: ProjectionInput, req: PackageRequest): Block[] {
             dash(t.location),
           ];
           if (req.options.includeContacts) row.push(dash(t.contact));
-          if (req.options.includeNotes) row.push(dash(t.notes));
+          if (req.options.includeNotes) row.push(dash(t.notes && plainNote(t.notes)));
           return row;
         }),
       ),
@@ -579,7 +580,7 @@ function design(i: ProjectionInput, req: PackageRequest): Block[] {
                   ? "Link (not shown)"
                   : "Note";
             return req.options.includeNotes
-              ? [kind, clip(x.title), dash(x.note)]
+              ? [kind, clip(x.title), dash(x.note && plainNote(x.note))]
               : [kind, clip(x.title)];
           }),
         ),

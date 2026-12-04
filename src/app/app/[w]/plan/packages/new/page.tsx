@@ -45,8 +45,10 @@ export default async function NewPackagePage({
   const query = await searchParams;
 
   const header = (
-    <header className="space-y-2">
-      <h1 className="font-serif text-headline-mobile md:text-headline-lg">Create a package</h1>
+    <header className="workspace-page-summary space-y-2">
+      <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+        Create a package
+      </h1>
       <p className="text-body-lg text-ink-muted">
         A package is a PDF or CSV of part of your plan, made for one reader.{" "}
         <Link href={`${base}/plan/packages`} className={link}>

@@ -23,8 +23,8 @@ export default async function ReviewDatesPage({ params }: { params: Promise<{ w:
 
   return (
     <div className="max-w-3xl space-y-6">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Review checklist dates
         </h1>
         <p className="text-body-lg text-ink-muted">

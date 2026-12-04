@@ -245,7 +245,7 @@ test("a late decline lists every consequence on the guest page", async ({ browse
 
   // The links go where they say.
   await review.getByRole("link", { name: "Open seating" }).click();
-  await expect(page).toHaveURL(new RegExp(`/app/${f.w}/seating/${f.reception}$`));
+  await expect(page).toHaveURL(new RegExp(`/app/${f.w}/plan/events/${f.reception}/seating$`));
 });
 
 test("the panel passes axe and fits at 320, 390 and 1280", async ({ browser, page }) => {

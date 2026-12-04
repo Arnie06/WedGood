@@ -45,3 +45,23 @@ export function canMoveStage(from: PipelineStage, to: PipelineStage): boolean {
 export function isActiveStage(stage: PipelineStage): boolean {
   return stage !== "declined" && stage !== "cancelled";
 }
+
+/** Badge colour per pipeline stage; the label always carries the meaning too. */
+export function stageTone(
+  stage: string,
+): "confirmed" | "pending" | "ceremony" | "info" | "danger" | "neutral" {
+  switch (stage) {
+    case "contacted":
+      return "info";
+    case "proposal_received":
+      return "ceremony";
+    case "considering":
+      return "pending";
+    case "booked":
+      return "confirmed";
+    case "cancelled":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}

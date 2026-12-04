@@ -147,7 +147,7 @@ test("planner makes one link; the household answers both events in one send; the
 }) => {
   const { owner, wedding, singleLinks } = await seed("party-flow");
   await signInViaUi(page, owner);
-  await page.goto(`/app/${wedding}/guests/invitations`);
+  await page.goto(`/app/${wedding}/guests/invitations?tab=party-links`);
   const section = page.getByRole("region", { name: "One link for all events" });
   await expect(section).toContainText("Would cover Ceremony, Reception");
   await section.getByRole("button", { name: "Make one link for The Examples" }).click();
@@ -157,7 +157,14 @@ test("planner makes one link; the household answers both events in one send; the
   const link = await section.getByLabel("Private link for The Examples").inputValue();
   expect(link).toMatch(/\/rsvp\/party\/[A-Za-z0-9_-]{43}$/);
   const path = new URL(link).pathname;
-  await expect(page.getByText("Also answered through the link for all events.")).toHaveCount(2);
+  // Each event's tab notes the invitation that the one link also answers.
+  for (const event of ["Ceremony", "Reception"]) {
+    await page
+      .getByRole("navigation", { name: "Events and invitation links" })
+      .getByRole("link", { name: event, exact: true })
+      .click();
+    await expect(page.getByText("Also answered through the link for all events.")).toHaveCount(1);
+  }
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await checkPage(page, `party-planner@${width}`);
@@ -251,6 +258,10 @@ test("planner makes one link; the household answers both events in one send; the
   // The planner sees the answers on the invitations page, then revokes the party link only.
   await page.reload();
   await expect(page.getByText("Cy Example (plus-one): Attending · Vegetarian plate")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Events and invitation links" })
+    .getByRole("link", { name: "All-event links", exact: true })
+    .click();
   await section
     .getByRole("button", { name: "Revoke the link for all events for The Examples" })
     .click();

@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { anonClient, createUser, createWedding, withSuperuser, type TestUser } from "./helpers";
+import {
+  adminClient,
+  anonClient,
+  createUser,
+  createWedding,
+  withSuperuser,
+  type TestUser,
+} from "./helpers";
 
 let owner: TestUser;
 
@@ -599,4 +606,96 @@ describe("authorization", () => {
     );
     expect(v.rowCount).toBe(0);
   });
+});
+
+it("scopes a private photo to one venue and one edit version", async () => {
+  const wedding = await createWedding(owner);
+  const viewer = await addMember(wedding, "viewer", "venue-photo-viewer");
+  const other = await createUser("venue-photo-other");
+  const foreignWedding = await createWedding(other);
+  const candidate = (await createVenue(owner, wedding)).data as string;
+  const foreignCandidate = (await createVenue(other, foreignWedding)).data as string;
+  const photo = randomUUID();
+  const key = `${wedding}/venues/${candidate}/1/${photo}`;
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const bucket = "wedding-design";
+  const storage = adminClient().storage.from(bucket);
+  expect((await storage.upload(key, bytes, { contentType: "image/png" })).error).toBeNull();
+  const save = (user: TestUser, extra: Record<string, unknown> = {}) =>
+    user.client.rpc("update_venue_presentation", {
+      p_wedding: wedding,
+      p_candidate: candidate,
+      p_expected_version: 1,
+      p_category: "Garden",
+      p_photo: photo,
+      ...extra,
+    });
+  expect((await save(viewer)).error?.code).toBe("42501");
+  expect((await save(owner, { p_candidate: foreignCandidate })).error?.code).toBe("42501");
+  expect((await save(owner, { p_photo: randomUUID() })).error?.code).toBe("22023");
+  expect(await save(owner)).toMatchObject({ data: null, error: null });
+  expect((await save(owner)).error?.code).toBe("55000");
+  expect((await viewer.client.storage.from(bucket).download(key)).error).not.toBeNull();
+  expect((await save(owner, { p_expected_version: 2 })).error?.code).toBe("22023");
+  const remove = await owner.client.rpc("update_venue_presentation", {
+    p_wedding: wedding,
+    p_candidate: candidate,
+    p_expected_version: 2,
+    p_category: "Garden",
+    p_remove_photo: true,
+  });
+  expect(remove).toMatchObject({ data: key, error: null });
+  expect((await storage.remove([key])).error).toBeNull();
+});
+
+it("attaches an imported vendor photo only while the current record is empty", async () => {
+  const wedding = await createWedding(owner);
+  const viewer = await addMember(wedding, "viewer", "vendor-photo-viewer");
+  const created = await createVendor(owner, wedding);
+  expect(created.error).toBeNull();
+  const candidate = created.data as string;
+  const storage = adminClient().storage.from("wedding-design");
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const stagePhoto = async (version: number) => {
+    const id = randomUUID();
+    const key = `${wedding}/vendors/${candidate}/${version}/${id}`;
+    expect((await storage.upload(key, bytes, { contentType: "image/png" })).error).toBeNull();
+    return { id, key };
+  };
+  const save = (user: TestUser, version: number, id: string, fillEmpty: boolean) =>
+    user.client.rpc("update_candidate_presentation", {
+      p_wedding: wedding,
+      p_candidate: candidate,
+      p_expected_version: version,
+      p_photo: id,
+      p_fill_empty: fillEmpty,
+    });
+  const first = await stagePhoto(1);
+  expect((await save(viewer, 1, first.id, true)).error?.code).toBe("42501");
+  const competing = await stagePhoto(1);
+  const writes = await Promise.all([
+    save(owner, 1, first.id, true),
+    save(owner, 1, competing.id, true),
+  ]);
+  expect(writes.map(({ error }) => error?.code ?? "ok").sort()).toEqual(["55000", "ok"]);
+  const winner = writes[0]?.error ? competing : first;
+  const next = await stagePhoto(2);
+  expect((await save(owner, 2, next.id, true)).error?.code).toBe("55000");
+  expect(await save(owner, 2, next.id, false)).toMatchObject({ data: winner.key, error: null });
+  const { data } = await owner.client
+    .from("candidates")
+    .select("photo_key, version")
+    .eq("id", candidate)
+    .single();
+  expect(data).toEqual({ photo_key: next.key, version: 3 });
+  expect(
+    (await viewer.client.storage.from("wedding-design").download(next.key)).error,
+  ).not.toBeNull();
+  expect((await storage.remove([first.key, competing.key, next.key])).error).toBeNull();
 });

@@ -57,6 +57,30 @@ async function guestNames(wedding: string): Promise<string[]> {
   );
 }
 
+async function householdOf(wedding: string, name: string): Promise<string | null> {
+  return withSuperuser(
+    async (db) =>
+      (
+        await db.query<{ name: string | null }>(
+          "select h.name from public.guests g left join public.households h on h.id = g.household_id where g.wedding_id=$1 and g.full_name=$2",
+          [wedding, name],
+        )
+      ).rows[0]?.name ?? null,
+  );
+}
+
+async function dietaryOf(wedding: string, name: string): Promise<string | null> {
+  return withSuperuser(
+    async (db) =>
+      (
+        await db.query<{ dietary: string | null }>(
+          "select d.dietary from public.guests g join public.guest_private_details d on d.guest_id = g.id where g.wedding_id=$1 and g.full_name=$2",
+          [wedding, name],
+        )
+      ).rows[0]?.dietary ?? null,
+  );
+}
+
 async function seedGuests(owner: TestUser, wedding: string, rows: Record<string, unknown>[]) {
   const r = await owner.client.rpc("commit_guest_import", {
     p_wedding: wedding,
@@ -65,6 +89,45 @@ async function seedGuests(owner: TestUser, wedding: string, rows: Record<string,
   });
   if (r.error) throw new Error(r.error.message);
 }
+
+test("adds multiple guests to a household and preserves a guest needing correction", async ({
+  page,
+}) => {
+  const owner = await appUser("guest-multiple");
+  const wedding = await createWedding(owner, { name: "Guests" });
+  await signInViaUi(page, owner);
+  await page.goto(`/app/${wedding}/guests`);
+  await page.getByRole("button", { name: "Add a guest" }).click();
+  await page.getByLabel("Household (optional)").fill("Example household");
+  const first = page.getByRole("group", { name: "Guest 1" });
+  await first.getByLabel(/^Name/).fill("Alex Example");
+  await first.getByRole("button", { name: "Alex Example" }).click();
+  await expect(first.getByLabel(/^Name/)).toBeHidden();
+  await expect(first.getByRole("button", { name: "Alex Example" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await page.getByRole("button", { name: "Add another guest" }).click();
+  const second = page.getByRole("group", { name: "Guest 2" });
+  await second.getByLabel(/^Name/).fill("Sam Example");
+  const ageBox = await second.getByLabel("Adult or child").boundingBox();
+  const tagsBox = await second.getByLabel("Tags").boundingBox();
+  expect(ageBox).not.toBeNull();
+  expect(tagsBox).not.toBeNull();
+  expect(ageBox?.y).toBe(tagsBox?.y);
+  await second.getByLabel("Email").fill("invalid");
+  await page.getByRole("button", { name: "Add 2 guests" }).click();
+  await expect(
+    page.getByText("1 saved. Check the remaining guest card and try again."),
+  ).toBeVisible();
+  await expect(page.getByLabel(/^Name/)).toHaveValue("Sam Example");
+  await page.getByLabel("Email", { exact: true }).fill("sam@example.test");
+  await page.getByRole("button", { name: "Add guest" }).click();
+  await expect(page.getByText("1 guest added.")).toBeVisible();
+  expect(await guestNames(wedding)).toEqual(["Alex Example", "Sam Example"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Example household" })).toBeVisible();
+});
 
 test("add a guest, find it, edit it with private details, archive and restore it", async ({
   page,
@@ -79,17 +142,15 @@ test("add a guest, find it, edit it with private details, archive and restore it
   await page.getByRole("button", { name: "Add a guest" }).click();
   await page.getByLabel(/^Name/).fill("Ada Example");
   await page.getByLabel("Household", { exact: false }).fill("The Examples");
-  await page.getByText("More details").click();
   await page.getByLabel("Tags").fill("Family, College");
   await page.getByRole("button", { name: "Add guest" }).click();
-  await expect(page.getByText("Added Ada Example.")).toBeVisible();
+  await expect(page.getByText("1 guest added.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: "Ada Example" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "The Examples" })).toBeVisible();
   await page.getByRole("button", { name: "Add a guest" }).click();
 
   // Validation keeps what was typed and says what is wrong.
-  await page.getByText("More details").click();
   await page.getByLabel("Email", { exact: true }).fill("not-an-email");
   await page.getByLabel(/^Name/).fill("Bad Email");
   await page.getByRole("button", { name: "Add guest" }).click();
@@ -103,7 +164,8 @@ test("add a guest, find it, edit it with private details, archive and restore it
   await expect(page.getByRole("heading", { level: 1, name: "Ada Example" })).toBeVisible();
   await page.getByRole("button", { name: "Edit guest" }).click();
   const tray = page.getByRole("dialog", { name: "Edit guest" });
-  await tray.getByLabel("Dietary needs or allergies").fill("Vegetarian");
+  await tray.getByText("Details", { exact: true }).click();
+  await tray.getByRole("textbox", { name: "Dietary needs or allergies" }).fill("Vegetarian");
   await tray.getByLabel("Phone").fill("+1 555 010 2000");
   await tray.getByRole("button", { name: "Save guest" }).click();
   await expect(tray).toBeHidden();
@@ -112,8 +174,14 @@ test("add a guest, find it, edit it with private details, archive and restore it
   await expect(page.getByText("Vegetarian")).toBeVisible();
   await expect(page.getByText("+1 555 010 2000")).toBeVisible();
 
-  await page.getByRole("button", { name: "Archive this guest" }).click();
-  await page.getByRole("button", { name: "Archive Ada Example" }).click();
+  // Remove sits beside Save in Edit guest and asks once more before removing.
+  await page.getByRole("button", { name: "Edit guest" }).click();
+  await tray.getByRole("button", { name: "Remove guest" }).click();
+  await tray.getByRole("button", { name: "Cancel" }).click();
+  await expect(tray.getByRole("button", { name: "Remove guest" })).toBeFocused();
+  await tray.getByRole("button", { name: "Remove guest" }).click();
+  await tray.getByRole("button", { name: "Yes, remove guest" }).click();
+  await expect(tray).toBeHidden();
   await expect(page.getByRole("button", { name: "Restore this guest" })).toBeVisible();
   await page.goto(`/app/${wedding}/guests`);
   await expect(page.getByText("No guests yet")).toHaveCount(0);
@@ -122,7 +190,8 @@ test("add a guest, find it, edit it with private details, archive and restore it
   await page.getByRole("link", { name: "Ada Example" }).click();
   await page.getByRole("button", { name: "Restore this guest" }).click();
   await page.getByRole("button", { name: "Restore Ada Example" }).click();
-  await expect(page.getByRole("button", { name: "Archive this guest" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit guest" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore this guest" })).toHaveCount(0);
 });
 
 test("import a CSV: mapping, preview, duplicates, formulas stay text, export is safe", async ({
@@ -303,53 +372,19 @@ test("guest pages pass axe and reflow at 320px and 1280px", async ({ page }) => 
   }
 });
 
-test("quick add keeps the sheet open, refocuses Name, confirms and can undo", async ({ page }) => {
-  const owner = await appUser("guest-quick");
-  const wedding = await createWedding(owner, { name: "Quick Guests" });
-  await signInViaUi(page, owner);
-  await page.goto(`/app/${wedding}/guests`);
-
-  await page.getByRole("button", { name: "Add a guest" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a guest" });
-  await expect(page.getByLabel(/^Name/)).toBeFocused();
-  // Only name and household are visible up front.
-  await expect(dialog.getByLabel("Email", { exact: true })).toBeHidden();
-
-  await page.getByLabel(/^Name/).fill("Quinn One");
-  await page.getByRole("button", { name: "Add guest" }).click();
-  await expect(dialog.getByText("Added Quinn One.")).toBeVisible();
-  await expect(page.getByLabel(/^Name/)).toBeFocused();
-  await expect(page.getByLabel(/^Name/)).toHaveValue("");
-
-  await page.getByLabel(/^Name/).fill("Quinn Two");
-  await page.getByRole("button", { name: "Add guest" }).click();
-  await expect(dialog.getByText("Added Quinn Two.")).toBeVisible();
-  expect((await guestNames(wedding)).sort()).toEqual(["Quinn One", "Quinn Two"]);
-
-  await dialog.getByRole("button", { name: "Undo" }).click();
-  await expect(dialog.getByText(/Removed/)).toBeVisible();
-  const active = await withSuperuser((db) =>
-    db.query("select full_name from public.guests where wedding_id=$1 and archived_at is null", [
-      wedding,
-    ]),
-  );
-  expect(active.rows.map((r) => r.full_name)).toEqual(["Quinn One"]);
-});
-
-test("an error in More details opens it and focuses the field", async ({ page }) => {
-  const owner = await appUser("guest-more");
-  const wedding = await createWedding(owner, { name: "More Guests" });
+test("removing an extra guest card keeps the other entry", async ({ page }) => {
+  const owner = await appUser("guest-cards");
+  const wedding = await createWedding(owner, { name: "Guests" });
   await signInViaUi(page, owner);
   await page.goto(`/app/${wedding}/guests`);
   await page.getByRole("button", { name: "Add a guest" }).click();
-  await page.getByLabel(/^Name/).fill("Bad Email");
-  await page.getByText("More details").click();
-  await page.getByLabel("Email", { exact: true }).fill("nope");
-  await page.getByText("Fewer details").click();
+  await page.getByLabel(/^Name/).fill("Quinn Example");
+  await page.getByRole("button", { name: "Add another guest" }).click();
+  await page.getByRole("button", { name: "Remove guest 2" }).click();
+  await expect(page.getByLabel(/^Name/)).toHaveValue("Quinn Example");
   await page.getByRole("button", { name: "Add guest" }).click();
-  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
-  expect(await guestNames(wedding)).toEqual([]);
+  await expect(page.getByText("1 guest added.")).toBeVisible();
+  expect(await guestNames(wedding)).toEqual(["Quinn Example"]);
 });
 
 test("filters apply as you type, with no apply button", async ({ page }) => {
@@ -364,4 +399,187 @@ test("filters apply as you type, with no apply button", async ({ page }) => {
   await expect(page.getByLabel("Search by name or email")).toBeFocused();
   await page.getByLabel("Search by name or email").fill("");
   await expect(page.getByText("Showing 2 guests.")).toBeVisible();
+});
+
+test("each guest row has a three-dot menu with Edit and Delete", async ({ page }) => {
+  const owner = await appUser("guest-menu");
+  const wedding = await createWedding(owner, { name: "Menu Wedding" });
+  await seedGuests(owner, wedding, [
+    { name: "Ada Example", dietary: "Shellfish allergy" },
+    { name: "Bo Example" },
+  ]);
+  await signInViaUi(page, owner);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`/app/${wedding}/guests`);
+  await expect(page.getByTestId("guest-row")).toHaveCount(2);
+
+  // Escape closes the menu and puts focus back on its button.
+  const adaButton = page.getByRole("button", { name: "More actions for Ada Example" });
+  await adaButton.click();
+  await expect(adaButton).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(adaButton).toBeFocused();
+
+  // Edit slides the sheet out in place (no page change). Details start collapsed, with the guest's
+  // private notes loaded inside; the household can be set and then cleared.
+  const listUrl = page.url();
+  await adaButton.click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit guest" });
+  await expect(edit).toBeVisible();
+  expect(page.url()).toBe(listUrl);
+  await expect(edit.getByLabel(/^Name/)).toHaveValue("Ada Example");
+  const diet = edit.getByRole("textbox", { name: "Dietary needs or allergies" });
+  await expect(diet).toBeHidden();
+  await page.screenshot({ path: "test-results/screenshots/390/guest-edit-sheet.png" });
+  await edit.getByText("Details", { exact: true }).click();
+  await expect(diet).toContainText("Shellfish allergy");
+  await edit.getByLabel(/^Household/).fill("The Examples");
+  await edit.getByRole("button", { name: "Save guest" }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole("heading", { name: "The Examples" })).toBeVisible();
+  expect(await householdOf(wedding, "Ada Example")).toBe("The Examples");
+  // Private notes survive an edit that did not touch them, and clearing the household takes them out.
+  await adaButton.click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(edit.getByLabel(/^Household/)).toHaveValue("The Examples");
+  await edit.getByLabel(/^Household/).fill("");
+  await edit.getByRole("button", { name: "Save guest" }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole("heading", { name: "The Examples" })).toHaveCount(0);
+  expect(await householdOf(wedding, "Ada Example")).toBeNull();
+  expect(await dietaryOf(wedding, "Ada Example")).toBe("Shellfish allergy");
+
+  // Delete asks first; Cancel changes nothing.
+  const boButton = page.getByRole("button", { name: "More actions for Bo Example" });
+  await boButton.click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete Bo Example?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await guestNames(wedding)).toEqual(["Ada Example", "Bo Example"]);
+  await expect(page.getByTestId("guest-row")).toHaveCount(2);
+
+  // Confirming takes them off the list but keeps the record, restorable from Archived guests.
+  await boButton.click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete Bo Example" }).click();
+  await expect(page.getByTestId("guest-row")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Bo Example" })).toHaveCount(0);
+  const archived = await withSuperuser(async (db) =>
+    (
+      await db.query<{ archived_at: string | null }>(
+        "select archived_at from public.guests where wedding_id=$1 and full_name='Bo Example'",
+        [wedding],
+      )
+    ).rows.map((r) => r.archived_at !== null),
+  );
+  expect(archived).toEqual([true]);
+  await page.goto(`/app/${wedding}/guests?view=archived`);
+  await expect(page.getByRole("link", { name: "Bo Example" })).toBeVisible();
+  // Archived guests are restored from their page, so their rows have no menu.
+  await expect(page.getByRole("button", { name: /More actions for/ })).toHaveCount(0);
+});
+
+test("the row menu passes axe and fits at 320, 390 and 1280 with the menu open", async ({
+  page,
+}) => {
+  const owner = await appUser("guest-menu-a11y");
+  const wedding = await createWedding(owner, { name: "Menu A11y" });
+  await seedGuests(owner, wedding, [
+    { name: "Ada Example", email: "ada.with.a.very.long.address@example.test" },
+    { name: "A Guest With An Extremely Long Name That Should Wrap Without Pushing The Menu" },
+  ]);
+  await signInViaUi(page, owner);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/app/${wedding}/guests`);
+    await page.getByRole("button", { name: "More actions for Ada Example" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations.map((x) => `guest-menu@${width}: ${x.id}`)).toEqual([]);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `guest-menu@${width} overflow`).toBeLessThanOrEqual(0);
+    await page.screenshot({
+      path: `test-results/screenshots/${width}/guest-row-menu.png`,
+      fullPage: true,
+    });
+  }
+});
+
+test("household information saves separately in add and edit guest trays", async ({ page }) => {
+  const owner = await appUser("household-trays");
+  const wedding = await createWedding(owner, { name: "Households" });
+  await signInViaUi(page, owner);
+  await page.goto(`/app/${wedding}/guests`);
+  await page.getByRole("button", { name: "Add a guest" }).click();
+  let tray = page.getByRole("dialog", { name: "Add a guest" });
+  await tray.getByLabel(/^Name/).fill("Alex Example");
+  await tray.getByLabel("Household (optional)").fill("Examples");
+  await tray.getByRole("button", { name: "Add household information" }).click();
+  await expect(tray.getByLabel("Household name")).toBeFocused();
+  await tray.getByLabel("Mailing address").fill("123 Example Lane");
+  await tray.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(tray.getByLabel(/^Name/)).toHaveValue("Alex Example");
+  await tray.getByRole("button", { name: "Add household information" }).click();
+  await expect(tray.getByLabel("Mailing address")).toHaveValue("");
+  await tray.getByLabel("Mailing address").fill("123 Example Lane");
+  await tray.getByRole("button", { name: "Save household", exact: true }).click();
+  await expect(tray.getByText("Household saved.")).toBeVisible();
+  await expect(tray.getByRole("button", { name: "Edit household", exact: true })).toBeFocused();
+  expect(await guestNames(wedding)).toEqual([]);
+  await expect(tray.getByLabel(/^Name/)).toHaveValue("Alex Example");
+  await tray.getByRole("button", { name: "Add guest", exact: true }).click();
+  await expect(tray.getByText("1 guest added.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Alex Example", exact: true }).click();
+  await page.getByRole("button", { name: "Edit guest", exact: true }).click();
+  tray = page.getByRole("dialog", { name: "Edit guest" });
+  await tray.getByLabel("Phone").fill("555 010 2000");
+  await tray.getByRole("button", { name: "Edit household", exact: true }).click();
+  await expect(tray.getByLabel("Mailing address")).toHaveValue("123 Example Lane");
+  await tray.getByRole("button", { name: "Save guest", exact: true }).click();
+  await expect(tray).toBeVisible();
+  await expect(tray.getByLabel("Mailing address")).toBeVisible();
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(tray.getByLabel("Mailing address")).toBeVisible();
+    await tray.getByText("Household (optional)", { exact: true }).scrollIntoViewIfNeeded();
+    const action = await tray
+      .getByRole("button", { name: "Edit household", exact: true })
+      .boundingBox();
+    const input = await tray.getByLabel("Household (optional)").boundingBox();
+    const label = await tray.getByText("Household (optional)", { exact: true }).boundingBox();
+    expect(action).not.toBeNull();
+    expect(input).not.toBeNull();
+    expect(label).not.toBeNull();
+    if (action && input && label) {
+      expect(Math.abs(action.x + action.width - input.x - input.width)).toBeLessThan(1);
+      expect(Math.abs(action.y + action.height / 2 - label.y - label.height / 2)).toBeLessThan(1);
+    }
+    const fits = await tray.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth);
+    expect(fits).toBe(true);
+    await tray.screenshot({ path: `/tmp/wedgood-household-${width}.png` });
+  }
+  await tray.getByLabel("Household name").fill("");
+  await tray.getByRole("button", { name: "Save household", exact: true }).click();
+  await expect(tray.getByText("Add a household name.", { exact: true })).toBeVisible();
+  await tray.getByLabel("Household name").fill("Renamed Examples");
+  await tray.getByRole("button", { name: "Save household", exact: true }).click();
+  await expect(tray.getByText("Household saved.")).toBeVisible();
+  await expect(tray.getByLabel("Household (optional)")).toHaveValue("Renamed Examples");
+  await expect(tray.getByLabel("Phone")).toHaveValue("555 010 2000");
+  await tray.getByRole("button", { name: "Save guest", exact: true }).click();
+  await expect(tray).toBeHidden();
+  await page.reload();
+  await expect(page.getByText("Renamed Examples", { exact: true }).first()).toBeVisible();
 });

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { TextAreaField } from "@/components/ui/text-area-field";
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { TextField } from "@/components/ui/text-field";
 import { useTrayActionState } from "@/components/ui/tray";
 import {
@@ -79,14 +79,7 @@ export function SpaceForm({
           error={errors.standingCapacity}
         />
       </div>
-      <TextAreaField
-        label="Notes"
-        name="notes"
-        rows={3}
-        maxLength={500}
-        defaultValue={v("notes")}
-        error={errors.notes}
-      />
+      <RichNoteField label="Notes" name="notes" defaultValue={v("notes")} error={errors.notes} />
       <div aria-live="polite" className="min-h-6">
         {state.status === "error" && (
           <p role="alert" className="text-body-md text-danger">

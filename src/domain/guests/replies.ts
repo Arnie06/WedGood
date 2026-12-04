@@ -185,3 +185,91 @@ export function describeSeat(seat: NonNullable<GuestReply["seat"]>): string {
   if (seat.tentative) parts.push("tentative");
   return parts.join(" · ");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Across all events (the guest list with no event chosen)
+// ---------------------------------------------------------------------------------------------
+
+/** One guest's answer to one event. Same population as GuestReplies: active responses only. */
+export type GuestEventAnswer = {
+  eventId: string;
+  answer: GuestReply["answer"];
+  isPlusOne: boolean;
+};
+
+export const OVERALL_REPLY_FILTERS = ["yes", "waiting", "no", "not_invited"] as const;
+export type OverallReplyFilter = (typeof OVERALL_REPLY_FILTERS)[number];
+
+/**
+ * "Attending" and "waiting" mean at least one event, so one guest can be in both. "Not attending"
+ * means every event they were invited to is a decline.
+ */
+export const OVERALL_REPLY_LABELS: Record<OverallReplyFilter, string> = {
+  yes: "Attending an event",
+  waiting: "Waiting on an answer",
+  no: "Not attending any event",
+  not_invited: "Not invited to any event",
+};
+
+export function isOverallReplyFilter(value: unknown): value is OverallReplyFilter {
+  return typeof value === "string" && (OVERALL_REPLY_FILTERS as readonly string[]).includes(value);
+}
+
+export type EventAnswerMember = {
+  guestId: string;
+  eventId: string;
+  isPlusOne: boolean;
+  active: boolean;
+  status: RsvpStatus;
+};
+
+/** Groups active responses by guest. A guest with two active responses to one event is a data error. */
+export function buildGuestEventAnswers(
+  members: readonly EventAnswerMember[],
+): ReadonlyMap<string, readonly GuestEventAnswer[]> {
+  const byGuest = new Map<string, GuestEventAnswer[]>();
+  for (const m of members) {
+    if (!m.active) continue;
+    const list = byGuest.get(m.guestId) ?? [];
+    if (list.some((a) => a.eventId === m.eventId)) {
+      throw new Error(`Guest ${m.guestId} has more than one active response for an event`);
+    }
+    list.push({ eventId: m.eventId, answer: ANSWER_OF[m.status], isPlusOne: m.isPlusOne });
+    byGuest.set(m.guestId, list);
+  }
+  return byGuest;
+}
+
+export function matchesOverallReply(
+  answers: readonly GuestEventAnswer[] | undefined,
+  filter: OverallReplyFilter | "",
+): boolean {
+  const list = answers ?? [];
+  switch (filter) {
+    case "":
+      return true;
+    case "not_invited":
+      return list.length === 0;
+    case "yes":
+      return list.some((a) => a.answer === "yes");
+    case "waiting":
+      return list.some((a) => a.answer === "waiting");
+    case "no":
+      return list.length > 0 && list.every((a) => a.answer === "no");
+  }
+}
+
+export type OverallReplyTotals = Record<OverallReplyFilter, number>;
+
+export function overallReplyTotals(
+  guestIds: readonly string[],
+  answers: ReadonlyMap<string, readonly GuestEventAnswer[]>,
+): OverallReplyTotals {
+  const totals: OverallReplyTotals = { yes: 0, waiting: 0, no: 0, not_invited: 0 };
+  for (const id of guestIds) {
+    for (const f of OVERALL_REPLY_FILTERS) {
+      if (matchesOverallReply(answers.get(id), f)) totals[f] += 1;
+    }
+  }
+  return totals;
+}

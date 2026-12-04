@@ -1,8 +1,8 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { MAX_COMMENT_LENGTH, type CommentKind } from "@/domain/comments/comment";
 import {
   addComment,
@@ -64,13 +64,13 @@ export function AddCommentForm({
       key={posted ? `ok-${attempt}` : "form"}
     >
       <Hidden values={{ workspaceId, kind, subjectId, idempotencyKey: `${base}-${attempt}` }} />
-      <TextAreaField
+      <RichNoteField
         label="Add a comment"
         name="body"
         required
         maxLength={MAX_COMMENT_LENGTH}
         defaultValue={state.status === "error" ? state.body : ""}
-        hint="Everyone in this workspace can read comments. Plain text only."
+        hint="Everyone in this workspace can read comments."
       />
       <Button type="submit" disabled={pending}>
         {pending ? "Posting…" : "Post comment"}
@@ -110,7 +110,7 @@ export function CommentActions({
     return (
       <form action={editAction} className="space-y-3" noValidate>
         <Hidden values={{ workspaceId, commentId, version }} />
-        <TextAreaField
+        <RichNoteField
           label="Edit your comment"
           name="body"
           required

@@ -2,12 +2,24 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { STRICT_POLICY, fetchPublicPage, fetchWithPolicy, type FetchPolicy } from "./fetch-page";
+import {
+  STRICT_POLICY,
+  fetchPagesWithPolicy,
+  fetchPhotoWithPolicy,
+  fetchPublicPage,
+  photoForPageWithPolicy,
+  fetchWithPolicy,
+  type FetchPolicy,
+} from "./fetch-page";
 
 let server: http.Server;
 let base: string;
 let seenUserAgent = "";
 let seenCookie: string | undefined;
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 // A permissive policy so the real network code can be exercised against a local server.
 // The app itself only ever calls fetchPublicPage (STRICT_POLICY).
@@ -28,6 +40,32 @@ beforeAll(async () => {
     if (path === "/ok") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end("<title>Hello Venue</title>");
+    } else if (path === "/records/venue") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end('<meta property="og:image" content="photo?size=1200&amp;fit=crop">');
+    } else if (path === "/records/photo?size=1200&fit=crop") {
+      res.writeHead(200, { "content-type": "image/png" });
+      res.end(PNG);
+    } else if (path === "/records/fallback") {
+      // The first preview is broken; the JSON-LD business image is a real photo.
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(
+        '<meta property="og:image" content="/wrong-image">' +
+          '<script type="application/ld+json">{"@type":"EventVenue","image":{"url":"/mislabelled"}}</script>',
+      );
+    } else if (path === "/mislabelled") {
+      // CDNs often send real photos as octet-stream or with the wrong image type.
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      res.end(PNG);
+    } else if (path === "/svg") {
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      res.end("<svg xmlns='http://www.w3.org/2000/svg'></svg>");
+    } else if (path === "/wrong-image") {
+      res.writeHead(200, { "content-type": "image/png" });
+      res.end("This is not an image.");
+    } else if (path === "/oversized-image") {
+      res.writeHead(200, { "content-type": "image/png", "content-encoding": "gzip" });
+      res.end(gzipSync(Buffer.alloc(5 * 1024 * 1024 + 1)));
     } else if (path === "/gzip") {
       res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
       res.end(gzipSync("<title>Zipped</title>"));
@@ -71,6 +109,34 @@ beforeAll(async () => {
 afterAll(() => {
   server.closeAllConnections();
   server.close();
+});
+
+describe("fetchPagesWithPolicy (the website autofill's extra pages)", () => {
+  it("reads pages together, keeps their order, and leaves out failures", async () => {
+    const urls = ["/gzip", "/404", "/ok", "/json"].map((p) => new URL(`${base}${p}`));
+    const pages = await fetchPagesWithPolicy(urls, local(), Date.now() + 1500);
+    expect(pages.map((p) => p.finalUrl.pathname)).toEqual(["/gzip", "/ok"]);
+  });
+
+  it("stops a slow page at the shared deadline without losing the others", async () => {
+    const started = Date.now();
+    const pages = await fetchPagesWithPolicy(
+      [new URL(`${base}/slow`), new URL(`${base}/ok`)],
+      local({ timeoutMs: 60_000 }),
+      Date.now() + 400,
+    );
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(pages.map((p) => p.finalUrl.pathname)).toEqual(["/ok"]);
+  });
+
+  it("refuses an off-policy page just as the first page would be", async () => {
+    const pages = await fetchPagesWithPolicy(
+      [new URL(`${base}/to-private`)],
+      local({ isAllowedAddress: () => false }),
+      Date.now() + 1000,
+    );
+    expect(pages).toEqual([]);
+  });
 });
 
 describe("fetchWithPolicy (real HTTP, permissive local policy)", () => {
@@ -176,6 +242,41 @@ describe("fetchPublicPage (strict policy, what the app uses)", () => {
       "ftp://example.com/",
     ]) {
       expect((await fetchPublicPage(new URL(u))).ok, u).toBe(false);
+    }
+  });
+});
+
+describe("website photos", () => {
+  it("resolves the preview photo relative to its page and accepts direct image URLs", async () => {
+    for (const path of ["/records/venue", "/records/photo?size=1200&fit=crop"]) {
+      expect(await fetchPhotoWithPolicy(new URL(path, base), local())).toEqual({
+        bytes: PNG,
+        mime: "image/png",
+      });
+    }
+  });
+
+  it("falls back past a broken preview and judges images by their bytes, not their label", async () => {
+    for (const path of ["/records/fallback", "/mislabelled"]) {
+      expect(await fetchPhotoWithPolicy(new URL(path, base), local()), path).toEqual({
+        bytes: PNG,
+        mime: "image/png",
+      });
+    }
+  });
+
+  it("finds the photo for a page the lookup already read", async () => {
+    const html = '<meta property="og:image" content="/records/photo?size=1200&amp;fit=crop">';
+    expect(await photoForPageWithPolicy(html, new URL("/a/page", base), local())).toEqual({
+      bytes: PNG,
+      mime: "image/png",
+    });
+    expect(await photoForPageWithPolicy("<title>none</title>", new URL(base), local())).toBeNull();
+  });
+
+  it("ignores pages without a preview and refuses invalid or oversized image bodies", async () => {
+    for (const path of ["/ok", "/wrong-image", "/oversized-image", "/svg"]) {
+      expect(await fetchPhotoWithPolicy(new URL(path, base), local())).toBeNull();
     }
   });
 });

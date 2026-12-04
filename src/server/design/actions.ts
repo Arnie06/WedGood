@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { parseCollectionCategory } from "@/domain/collections/categories";
 import {
   defaultTitleFromName,
   isRights,
@@ -68,7 +69,13 @@ export async function createBoard(
   _: DesignActionState,
   form: FormData,
 ): Promise<DesignActionState> {
-  const values = readValues(form, ["title", "description", "palette"]);
+  const values = readValues(form, [
+    "title",
+    "description",
+    "palette",
+    "collectionCategory",
+    "coverItemId",
+  ]);
   const ids = z
     .object({ workspaceId: uuid, key: idemKey })
     .safeParse({ workspaceId: form.get("workspaceId"), key: form.get("idempotencyKey") });
@@ -81,12 +88,17 @@ export async function createBoard(
     palette: values.palette ?? "",
   });
   if (!parsed.ok) return fail(CHECK, parsed.errors, values);
+  const category = parseCollectionCategory(values.collectionCategory ?? "");
+  if (category === null) {
+    return fail(CHECK, { collectionCategory: "Use up to 60 characters on one line." }, values);
+  }
   const supabase = await createUserClient();
   const { data, error } = await supabase.rpc("create_design_board", {
     p_wedding: ids.data.workspaceId,
     p_title: parsed.value.title,
     p_palette: parsed.value.palette,
     p_idempotency_key: ids.data.key,
+    ...(category && { p_category: category }),
     ...(parsed.value.description !== null && { p_description: parsed.value.description }),
   });
   if (error) return fail(friendlyDesignError(error), {}, values);
@@ -98,7 +110,13 @@ export async function updateBoard(
   _: DesignActionState,
   form: FormData,
 ): Promise<DesignActionState> {
-  const values = readValues(form, ["title", "description", "palette"]);
+  const values = readValues(form, [
+    "title",
+    "description",
+    "palette",
+    "collectionCategory",
+    "coverItemId",
+  ]);
   const ids = z.object({ workspaceId: uuid, boardId: uuid, version }).safeParse({
     workspaceId: form.get("workspaceId"),
     boardId: form.get("boardId"),
@@ -113,16 +131,36 @@ export async function updateBoard(
     palette: values.palette ?? "",
   });
   if (!parsed.ok) return fail(CHECK, parsed.errors, values);
+  const category = parseCollectionCategory(values.collectionCategory ?? "");
+  if (category === null) {
+    return fail(CHECK, { collectionCategory: "Use up to 60 characters on one line." }, values);
+  }
   const supabase = await createUserClient();
+  const cover = values.coverItemId || null;
+  if (cover && !uuid.safeParse(cover).success) {
+    return fail(CHECK, { coverItemId: "Choose an image from this board." }, values);
+  }
   const { error } = await supabase.rpc("update_design_board", {
     p_wedding: ids.data.workspaceId,
     p_board: ids.data.boardId,
     p_expected_version: ids.data.version,
+    p_update_presentation: true,
+    ...(category && { p_category: category }),
+    ...(cover && { p_cover_item: cover }),
     p_title: parsed.value.title,
     p_palette: parsed.value.palette,
     ...(parsed.value.description !== null && { p_description: parsed.value.description }),
   });
-  if (error) return fail(friendlyDesignError(error), {}, values);
+  if (error) {
+    if (error.code === "22023" && cover) {
+      return fail(
+        CHECK,
+        { coverItemId: "This image is no longer available. Choose another cover." },
+        values,
+      );
+    }
+    return fail(friendlyDesignError(error), {}, values);
+  }
   refresh(ids.data.workspaceId);
   return { status: "ok", message: "Saved." };
 }

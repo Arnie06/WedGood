@@ -109,14 +109,15 @@ test("plan a shuttle, fill it without dragging, export it, and a decline frees t
   await page.setViewportSize({ width: 390, height: 900 });
   await signInViaUi(page, f.owner);
 
-  // The event page points to shuttles.
+  // Shuttles are a tab of the event page.
   await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
-  await expect(page.getByTestId("shuttle-totals")).toHaveText(
-    "No shuttles planned for this event.",
-  );
-  await page.getByRole("link", { name: "Plan shuttles for Reception" }).click();
+  await page
+    .getByRole("navigation", { name: "Reception sections" })
+    .getByRole("link", { name: "Shuttles" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.reception}/shuttles$`));
   await expect(
-    page.getByRole("heading", { level: 1, name: "Shuttles for Reception" }),
+    page.getByRole("heading", { level: 2, name: "Shuttles for Reception" }),
   ).toBeVisible();
   await expect(page.getByTestId("shuttle-coverage")).toContainText(
     "0 of 3 attending guests have a ride to the event.",

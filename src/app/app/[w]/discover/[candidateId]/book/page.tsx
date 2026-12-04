@@ -47,7 +47,9 @@ export default async function BookPage({
   if (!hasCapability(access, "budget.manage") || !hasCapability(access, "vendors.manage")) {
     return (
       <div className="max-w-xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Record a booking</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Record a booking
+        </h1>
         <p className="text-body-md text-ink-muted">
           You can view this, but only the workspace owner or partner can record a booking.
         </p>
@@ -63,7 +65,9 @@ export default async function BookPage({
   if (candidate.stage === "booked" || existing) {
     return (
       <div className="max-w-xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Already booked</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Already booked
+        </h1>
         <p className="text-body-md text-ink-muted">
           {candidate.name} is already recorded as booked. To change the amount or schedule, amend
           the booking.
@@ -79,7 +83,9 @@ export default async function BookPage({
   if (candidate.stage === "declined" || candidate.stage === "cancelled") {
     return (
       <div className="max-w-xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Can&apos;t book yet</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Can&apos;t book yet
+        </h1>
         <p className="text-body-md text-ink-muted">
           {candidate.name} is marked as passed. Move it back to considering first if you want to
           book it.
@@ -99,8 +105,8 @@ export default async function BookPage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile break-words md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Record a booking with {candidate.name}
         </h1>
         <p className="text-body-lg text-ink-muted">

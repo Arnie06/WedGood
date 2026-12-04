@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { SeatCard, TableCard } from "@/domain/seating/cards";
@@ -44,7 +45,11 @@ export function TableCardBody({ card, onEdit }: { card: TableCard; onEdit: () =>
         {includes.length > 0 && <Row label="Includes">{includes.join(", ")}</Row>}
         {card.meals.length > 0 && <Row label="Meals">{card.meals.join(" · ")}</Row>}
         {privateNotes.length > 0 && <Row label="Notes">{privateNotes.join(", ")}</Row>}
-        {card.notes && <Row label="About">{card.notes}</Row>}
+        {card.notes && (
+          <Row label="About">
+            <RichNoteContent value={card.notes} />
+          </Row>
+        )}
       </Rows>
       {card.used === 0 && <p className="text-body-sm text-ink-muted">No one is seated here yet.</p>}
       <div className="flex">
@@ -85,8 +90,16 @@ export function SeatCardBody({
             <Row label="Meal">{g.meal ?? "No choice yet"}</Row>
             {g.plusOneOf.length > 0 && <Row label="With">{g.plusOneOf.join(", ")}</Row>}
             {g.household && <Row label="Household">{g.household}</Row>}
-            {g.dietary && <Row label="Dietary">{g.dietary}</Row>}
-            {g.accessibility && <Row label="Access">{g.accessibility}</Row>}
+            {g.dietary && (
+              <Row label="Dietary">
+                <RichNoteContent value={g.dietary} />
+              </Row>
+            )}
+            {g.accessibility && (
+              <Row label="Access">
+                <RichNoteContent value={g.accessibility} />
+              </Row>
+            )}
           </Rows>
           {!card.numbered && (
             <p className="text-body-sm text-ink-muted">

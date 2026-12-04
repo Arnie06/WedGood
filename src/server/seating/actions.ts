@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { elementKindName, isElementKind, type ElementKind } from "@/domain/seating/floor";
 import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard";
@@ -66,14 +67,14 @@ export async function startSeatingPlan(
   const denied = await authorize(ids.data.workspaceId);
   if (denied) return denied;
   const supabase = await createUserClient();
-  return finish(
-    ids.data.workspaceId,
-    await supabase.rpc("ensure_seating_layout", {
-      p_wedding: ids.data.workspaceId,
-      p_event_id: ids.data.eventId,
-    }),
-    "Seating plan started.",
-  );
+  const { workspaceId, eventId } = ids.data;
+  const { error } = await supabase.rpc("ensure_seating_layout", {
+    p_wedding: workspaceId,
+    p_event_id: eventId,
+  });
+  if (error) return fail(friendlySeatingError(error));
+  refresh(workspaceId);
+  redirect(`/app/${workspaceId}/plan/events/${eventId}/seating`);
 }
 
 export async function setTentativeSeating(

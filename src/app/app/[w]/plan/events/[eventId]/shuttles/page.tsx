@@ -1,5 +1,5 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, CardTitle } from "@/components/ui/card";
 import { TrayButton } from "@/components/ui/tray";
@@ -54,17 +54,12 @@ export default async function ShuttlesPage({
 
   if (!hasCapability(access, "guests.manage")) {
     return (
-      <div className="max-w-3xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Shuttles</h1>
-        <Card>
-          <p className="text-body-md">
-            Shuttle lists show who is attending, so they are limited to people who manage guests.
-          </p>
-        </Card>
-        <Link href={eventHref} className={linkRow}>
-          Back to {label.name}
-        </Link>
-      </div>
+      <Card as="section" aria-labelledby="shuttles-heading" className="max-w-3xl space-y-3">
+        <CardTitle id="shuttles-heading">Shuttles</CardTitle>
+        <p className="text-body-md">
+          Shuttle lists show who is attending, so they are limited to people who manage guests.
+        </p>
+      </Card>
     );
   }
 
@@ -108,16 +103,11 @@ export default async function ShuttlesPage({
 
   return (
     <div className="max-w-3xl space-y-6" data-testid="shuttles-page">
-      <header className="space-y-3">
-        <p className="text-body-md">
-          <Link href={eventHref} className={linkRow}>
-            Back to {label.name}
-          </Link>
-        </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+      <header className="space-y-2">
+        <h2 id="shuttles-heading" className="font-serif text-headline-sm wrap-anywhere">
           Shuttles for {label.name}
-        </h1>
-        <p className="text-body-lg text-ink-muted">
+        </h2>
+        <p className="text-body-md text-ink-muted">
           Plan rides for guests who are attending. If someone declines or stops attending, they come
           off their shuttle straight away. Nothing here is sent to guests or drivers.
         </p>
@@ -237,9 +227,7 @@ export default async function ShuttlesPage({
                       </p>
                     </div>
                     {run.notes && (
-                      <p className="text-body-sm whitespace-pre-line text-ink-muted break-words">
-                        {run.notes}
-                      </p>
+                      <RichNoteContent value={run.notes} className="text-body-sm text-ink-muted" />
                     )}
                     {run.riders.length === 0 ? (
                       <p className="text-body-md text-ink-muted">No riders yet.</p>

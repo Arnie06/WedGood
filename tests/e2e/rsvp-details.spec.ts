@@ -169,8 +169,14 @@ async function checkPage(page: Page, name: string) {
 async function expectNoSentinel(page: Page) {
   expect(await page.content()).not.toContain("SENTINEL");
   const values = await page
-    .locator("input, textarea")
-    .evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+    .locator("input, textarea, [contenteditable=true]")
+    .evaluateAll((fields) =>
+      fields.map((field) =>
+        field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+          ? field.value
+          : (field.textContent ?? ""),
+      ),
+    );
   expect(values.filter((v) => v.includes("SENTINEL"))).toEqual([]);
 }
 
@@ -197,8 +203,8 @@ test("a guest tells the couple about food and access; it is saved, never shown a
   await expect(guest.getByRole("group", { name: "Bo Example" })).toHaveCount(0);
   await checkPage(guest, "details-step@390");
 
-  await guest.getByLabel("Food allergies or dietary needs").fill(DIET);
-  await guest.getByLabel("Accessibility needs").fill(ACCESS);
+  await guest.getByRole("textbox", { name: "Food allergies or dietary needs" }).fill(DIET);
+  await guest.getByRole("textbox", { name: "Accessibility needs" }).fill(ACCESS);
   await guest.getByRole("button", { name: "Next" }).click(); // plus-one step
   await guest.getByRole("button", { name: "Next" }).click(); // review
 
@@ -235,9 +241,13 @@ test("a guest tells the couple about food and access; it is saved, never shown a
   await expectNoSentinel(guest);
   await guest.getByRole("button", { name: "Edit notes" }).click();
   await expect(guest.getByText(/saved and aren't shown here/)).toBeVisible();
-  await expect(guest.getByLabel("Food allergies or dietary needs")).toHaveValue("");
+  await expect(guest.getByRole("textbox", { name: "Food allergies or dietary needs" })).toHaveText(
+    "",
+  );
   await expectNoSentinel(guest);
-  await guest.getByLabel("Food allergies or dietary needs").fill("SENTINEL-diet only vegan now");
+  await guest
+    .getByRole("textbox", { name: "Food allergies or dietary needs" })
+    .fill("SENTINEL-diet only vegan now");
   await guest.getByRole("button", { name: "Next" }).click(); // plus-one
   await guest.getByRole("button", { name: "Next" }).click(); // review
   await guest.getByRole("button", { name: "Update my reply" }).click();
@@ -259,6 +269,10 @@ test("a guest tells the couple about food and access; it is saved, never shown a
   // UX-08: the planner sees both sends on the invitation, with no names or notes in them.
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(`/app/${wedding}/guests/invitations`);
+  await page
+    .getByRole("navigation", { name: "Events and invitation links" })
+    .getByRole("link", { name: "Reception", exact: true })
+    .click();
   await page.getByRole("button", { name: /^Sent 2 times by the guest/ }).click();
   const tray = page.getByRole("dialog", { name: "What the guest sent" });
   await expect(tray.getByRole("listitem")).toHaveCount(2);
@@ -295,7 +309,7 @@ test("the notes step passes axe and reflows at 320 and 1280px, with the new gues
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByLabel("Yes, I'm bringing a guest").check();
     await page.getByLabel("Guest's full name").fill("Cy Example");
-    await expect(page.getByLabel("Accessibility needs")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Accessibility needs" })).toBeVisible();
     await checkPage(page, `details-plus-one@${width}`);
   }
 });
@@ -324,7 +338,7 @@ test("a party link asks each person once, saves for the person, and hides it fro
   await expect(guest.getByRole("group", { name: "Ada Example" })).toHaveCount(1);
   await expect(guest.getByRole("group", { name: "Bo Example" })).toHaveCount(0);
   await checkPage(guest, "party-details@390");
-  await guest.getByLabel("Food allergies or dietary needs").fill(DIET);
+  await guest.getByRole("textbox", { name: "Food allergies or dietary needs" }).fill(DIET);
   await guest.getByRole("button", { name: "Next" }).click(); // plus-one
   await guest.getByRole("button", { name: "Next" }).click(); // review
 

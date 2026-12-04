@@ -1,8 +1,8 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
-import { TextAreaField as TextArea } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { MAX_CRITERIA, MAX_WEIGHT, type Criterion } from "@/domain/comparison/evaluate";
 import {
@@ -198,10 +198,9 @@ export function DecideForm({
           <span>I&apos;ve read these warnings: {warnings.join("; ")}.</span>
         </label>
       )}
-      <TextArea
+      <RichNoteField
         label="Note (optional)"
         name="note"
-        rows={2}
         maxLength={1000}
         defaultValue={typeof err?.values.note === "string" ? err.values.note : ""}
       />

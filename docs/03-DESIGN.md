@@ -168,6 +168,24 @@ The YAML tokens above are the original Google Stitch Vow & Bloom tokens. They ar
 
 Every text, focus and functional-boundary pair is checked by `src/styles/tokens.test.ts` against WCAG 2.2 AA (4.5:1 text, 3:1 non-text). Disabled controls are exempt from contrast requirements, but they must still be identifiable and announced as disabled.
 
+### Dark mode: Vow & Bloom by candlelight (ADR-041)
+
+The same room after the candles are lit: warm umber instead of black, ivory instead of white, and the same blush, rose, eucalyptus and gold. Every alias above is a `light-dark()` pair, so components need no dark-specific classes. Use the semantic aliases and dark mode follows. Never add hardcoded colours or `dark:` variants.
+
+| Alias | Dark value | Note |
+|---|---|---|
+| `canvas` / `surface` / `surface-sunken` / `surface-muted` | `#1c1917` / `#26211f` / `#161312` / `#2f2927` | cards lift lighter; inputs sink darker |
+| `ink` / `ink-muted` | `#f3ede6` / `#c4b6b1` | warm ivory, never pure white |
+| `action-primary` / `on-action-primary` | `#d88c9a` / `#1b1c1a` | blush unchanged; hover and pressed get lighter |
+| `action-emphasis` / `on-action-emphasis` | `#efbdc7` / `#3d1520` | rose lifted to a light tone, so it reads as link text |
+| `action-secondary` / `on-action-secondary` / `-subtle` | `#93c2b0` / `#0e231c` / `#203830` | eucalyptus lifted; selected choices sit on deep eucalyptus |
+| `nav-selected` / `nav-selected-bg` | `#f2b6c2` / `#45262e` | |
+| `border-control` / `border-hairline` | `#958688` / `#3a3330` | |
+| `danger` / `danger-bg` | `#ffb4ab` / `#4a1f1c` | |
+| `accent-gold` | `#d4af37` | decoration only, as in light |
+
+A person chooses Light, Dark or Match this device for themselves (moon/sun button in the header, or Display settings). Guest pages (website, RSVP links) use the couple's choice from the Website page, light by default. PDFs and exports stay light.
+
 ## Typography
 
 The typography couples the graceful historic cadence of **EB Garamond** with the architectural balance and legibility of **Manrope**.
@@ -226,3 +244,4 @@ The shape system honors refined stationery cuts. A base radius (`roundedness: 1`
 - **Seating & Table Arranger**: Crisp geometric and circular table representations with subtle outline borders, populated by miniature guest chips that snap into place with warm ambient drop shadows.
 - **Progress & Budget Gauges**: Slender, elegant 4px-thick progress bars with soft blush tracks filled with deep eucalyptus (5.85:1 against the track). Gold may decorate but never carries the measured value, and the value is always available as text.
 - **Navigation Chrome**: Slim top masthead bearing the serif hallmark, accented by a warm champagne border and blur effect.
+Form helper text belongs below its control, in smaller italic muted text. Shared text, select, textarea and rich-note fields follow this rule so helper text does not offset adjacent controls. Keep labels above controls and align adjacent field boxes.

@@ -51,15 +51,24 @@ export type LocationFormContext = {
  * Venue first, then "Space at this venue". Changing the venue clears the space and says so. The
  * impact preview updates as the choice changes; nothing is saved until the button is pressed.
  */
-export function EventLocationForm({ ctx }: { ctx: LocationFormContext }) {
+export function EventLocationForm({
+  ctx,
+  mode = "choose",
+}: {
+  ctx: LocationFormContext;
+  /** "remove" clears the place: no pickers, just what changes and a confirm button. */
+  mode?: "choose" | "remove";
+}) {
+  const removing = mode === "remove";
   const stale =
     ctx.current.venueId !== null && !ctx.venues.some((v) => v.id === ctx.current.venueId);
-  const [venueId, setVenueId] = useState(stale ? "" : (ctx.current.venueId ?? ""));
+  const [venueId, setVenueId] = useState(removing || stale ? "" : (ctx.current.venueId ?? ""));
   // An archived space is no longer offered, so the picker starts on "Whole venue" for it.
   const [spaceId, setSpaceId] = useState(
-    ctx.venues
-      .find((v) => v.id === ctx.current.venueId)
-      ?.spaces.some((s) => s.id === ctx.current.spaceId)
+    !removing &&
+      ctx.venues
+        .find((v) => v.id === ctx.current.venueId)
+        ?.spaces.some((s) => s.id === ctx.current.spaceId)
       ? (ctx.current.spaceId ?? "")
       : "",
   );
@@ -118,74 +127,85 @@ export function EventLocationForm({ ctx }: { ctx: LocationFormContext }) {
         value={updateAgenda && venueChanged && agendaItems ? "true" : "false"}
       />
 
-      {stale && (
+      {removing && (
+        <p className="text-body-md">
+          {ctx.current.venueName}
+          {ctx.current.spaceName ? ` · ${ctx.current.spaceName}` : ""} will no longer be this
+          event&apos;s place. The venue stays in your saved venues and no booking changes.
+        </p>
+      )}
+      {!removing && stale && (
         <p role="status" className="text-body-md text-danger">
           {ctx.current.venueName} is no longer in your saved venues. Choose a venue below, or clear
           the place.
         </p>
       )}
-      {spaceStale && (
+      {!removing && spaceStale && (
         <p role="status" className="text-body-md text-danger">
           {ctx.current.spaceName} (no longer at this venue). Choose a space below, or use the whole
           venue.
         </p>
       )}
 
-      <SelectField
-        label="Venue"
-        value={venueId}
-        onChange={(e) => {
-          const hadSpace = spaceId !== "";
-          setVenueId(e.target.value);
-          setSpaceId("");
-          setUpdateAgenda(false);
-          setCleared(hadSpace && e.target.value !== venueId);
-        }}
-        hint="Venues you've saved under Discover."
-      >
-        <option value="">No venue chosen</option>
-        {ctx.venues.map((v) => (
-          <option key={v.id} value={v.id}>
-            {v.name}
-          </option>
-        ))}
-      </SelectField>
+      {!removing && (
+        <>
+          <SelectField
+            label="Venue"
+            value={venueId}
+            onChange={(e) => {
+              const hadSpace = spaceId !== "";
+              setVenueId(e.target.value);
+              setSpaceId("");
+              setUpdateAgenda(false);
+              setCleared(hadSpace && e.target.value !== venueId);
+            }}
+            hint="Venues you've saved under Discover."
+          >
+            <option value="">No venue chosen</option>
+            {ctx.venues.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </SelectField>
 
-      <SelectField
-        label="Space at this venue"
-        value={spaceId}
-        disabled={venue === null || venue.spaces.length === 0}
-        onChange={(e) => {
-          setSpaceId(e.target.value);
-          setCleared(false);
-        }}
-        hint={
-          venue === null
-            ? "Choose a venue first."
-            : venue.spaces.length === 0
-              ? "This venue has no spaces yet. Add them on its page."
-              : "Optional. Leave on the whole venue if the event uses all of it."
-        }
-      >
-        <option value="">Whole venue</option>
-        {venue?.spaces.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-            {s.seatedCapacity !== null ? ` (seats ${s.seatedCapacity})` : ""}
-          </option>
-        ))}
-      </SelectField>
-      <div aria-live="polite">
-        {cleared && (
-          <p className="text-body-md text-ink-muted">
-            The space was cleared because you changed the venue.
-          </p>
-        )}
-      </div>
+          <SelectField
+            label="Space at this venue"
+            value={spaceId}
+            disabled={venue === null || venue.spaces.length === 0}
+            onChange={(e) => {
+              setSpaceId(e.target.value);
+              setCleared(false);
+            }}
+            hint={
+              venue === null
+                ? "Choose a venue first."
+                : venue.spaces.length === 0
+                  ? "This venue has no spaces yet. Add them on its page."
+                  : "Optional. Leave on the whole venue if the event uses all of it."
+            }
+          >
+            <option value="">Whole venue</option>
+            {venue?.spaces.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {s.seatedCapacity !== null ? ` (seats ${s.seatedCapacity})` : ""}
+              </option>
+            ))}
+          </SelectField>
+          <div aria-live="polite">
+            {cleared && (
+              <p className="text-body-md text-ink-muted">
+                The space was cleared because you changed the venue.
+              </p>
+            )}
+          </div>
+        </>
+      )}
 
       {changed && <ImpactPreview items={items} testId="location-impact" />}
 
-      {changed && venueChanged && agendaItems && (
+      {changed && venueChanged && agendaItems && venue && (
         <label className="flex min-h-11 items-start gap-3">
           <input
             type="checkbox"
@@ -211,7 +231,7 @@ export function EventLocationForm({ ctx }: { ctx: LocationFormContext }) {
         )}
       </div>
       <Button type="submit" disabled={pending || !changed}>
-        {pending ? "Saving…" : venue ? "Save place" : "Clear place"}
+        {pending ? "Saving…" : removing ? "Remove venue" : venue ? "Save place" : "Clear place"}
       </Button>
     </form>
   );

@@ -1,9 +1,9 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { useTrayActionState } from "@/components/ui/tray";
 import { LODGING_LIMITS, type BlockField, type HotelField } from "@/domain/lodging/input";
@@ -103,14 +103,13 @@ export function HotelForm({
         defaultValue={v("websiteUrl")}
         error={errorOf(state, "websiteUrl")}
       />
-      <TextAreaField
+      <RichNoteField
         name="guestNote"
         label="Note for guests"
         hint="Shown on your website with this hotel, such as parking or how to reach the venue."
         defaultValue={v("guestNote")}
         error={errorOf(state, "guestNote")}
         maxLength={LODGING_LIMITS.guestNote}
-        rows={3}
       />
       {vendors.length > 0 && (
         <SelectField

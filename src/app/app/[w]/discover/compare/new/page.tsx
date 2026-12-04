@@ -44,7 +44,11 @@ export default async function NewComparisonPage({ params }: { params: Promise<{ 
     });
   return (
     <div className="max-w-xl space-y-6">
-      <h1 className="font-serif text-headline-mobile md:text-headline-lg">New comparison</h1>
+      <header className="workspace-page-summary">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          New comparison
+        </h1>
+      </header>
       {choices.length < 2 ? (
         <Card>
           <p className="text-body-md text-ink-muted">

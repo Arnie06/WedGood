@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardTitle } from "@/components/ui/card";
+import { CollectionView } from "@/components/ui/collection-view";
 import { TrayButton } from "@/components/ui/tray";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import { daysBetween, formatDateOnly, parseDateOnly, todayInZone } from "@/domain/dates/date-only";
 import { blockExposure, type Exposure } from "@/domain/lodging/attrition";
 import type { BlockField, HotelField } from "@/domain/lodging/input";
@@ -21,6 +23,7 @@ import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
 import { lodgingEnabled } from "@/server/lodging/flag";
 import { loadLodging, type LodgingBlock, type LodgingHotel } from "@/server/lodging/queries";
 import { loadWeddingSettings } from "@/server/workspace/queries";
+import { pageView } from "@/server/display/view";
 
 export const metadata: Metadata = { title: "Lodging" };
 
@@ -132,7 +135,13 @@ function ExposureList({
   );
 }
 
-export default async function LodgingPage({ params }: { params: Promise<{ w: string }> }) {
+export default async function LodgingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ w: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const access = await requireWorkspace((await params).w);
   if (!lodgingEnabled()) notFound();
   const wid = access.wedding.id;
@@ -141,7 +150,9 @@ export default async function LodgingPage({ params }: { params: Promise<{ w: str
   if (!hasCapability(access, "guests.manage")) {
     return (
       <div className="max-w-3xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Lodging</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Lodging
+        </h1>
         <Card>
           <p className="text-body-md">
             Lodging shows who is attending and where they stay, so it is limited to people who
@@ -152,7 +163,12 @@ export default async function LodgingPage({ params }: { params: Promise<{ w: str
     );
   }
 
-  const [data, settings] = await Promise.all([loadLodging(wid), loadWeddingSettings(wid)]);
+  const query = await searchParams;
+  const [data, settings, view] = await Promise.all([
+    loadLodging(wid),
+    loadWeddingSettings(wid),
+    pageView(wid, query, "list"),
+  ]);
   const cur = settings.baseCurrency;
   const money = (n: number) => formatMinor(n, cur);
   const today = todayInZone(access.wedding.timezone);
@@ -166,9 +182,14 @@ export default async function LodgingPage({ params }: { params: Promise<{ w: str
   const ordered = [...active, ...archived];
 
   return (
-    <div className="max-w-3xl space-y-8" data-testid="lodging-page">
-      <header className="space-y-3">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Lodging</h1>
+    <div
+      className={view === "table" ? "max-w-5xl space-y-8" : "max-w-3xl space-y-8"}
+      data-testid="lodging-page"
+    >
+      <header className="workspace-page-summary space-y-3">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Lodging
+        </h1>
         <p className="text-body-lg text-ink-muted">
           Hotels you recommend, the rooms you&apos;re holding, and where guests are staying. Nothing
           here is sent to hotels or guests.
@@ -435,37 +456,87 @@ export default async function LodgingPage({ params }: { params: Promise<{ w: str
                   .join(" · ")}
                 .
               </p>
-              <ul className="divide-y divide-border-hairline">
-                {data.attending.map((g) => {
-                  const v = stayView(data.stays.get(g.id));
-                  return (
-                    <li
-                      key={g.id}
-                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 compact:py-1"
-                    >
-                      <span className="min-w-0 break-words">
-                        <span className="text-body-md font-semibold">{g.name}</span>
-                        {g.household && (
-                          <span className="block text-body-sm text-ink-muted">{g.household}</span>
-                        )}
-                      </span>
-                      <span className="text-body-md">
-                        {stayLabel(v.effective, nameOf)}
-                        {v.source === "guest" && (
-                          <span className="block text-body-sm text-ink-muted">
-                            From the guest&apos;s RSVP
-                          </span>
-                        )}
-                        {v.guestDiffers && (
-                          <span className="block text-body-sm text-ink-muted">
-                            Guest said: {stayLabel(v.guestDiffers, nameOf)}
-                          </span>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ViewToggle
+                label="Who's staying where view"
+                path={`${base}/plan/lodging`}
+                query={query}
+                view={view}
+              />
+              {view !== "list" ? (
+                <CollectionView
+                  view={view}
+                  label="Who's staying where"
+                  titleLabel="Guest"
+                  headingLevel={3}
+                  testId="stays-collection"
+                  sorting={{ path: `${base}/plan/lodging`, query }}
+                  columns={[
+                    { key: "household", label: "Household" },
+                    { key: "stay", label: "Staying" },
+                  ]}
+                  items={data.attending.map((g) => {
+                    const v = stayView(data.stays.get(g.id));
+                    return {
+                      key: g.id,
+                      title: g.name,
+                      fields: [
+                        { key: "household", value: g.household ?? null },
+                        {
+                          key: "stay",
+                          sort: stayLabel(v.effective, nameOf),
+                          value: (
+                            <>
+                              {stayLabel(v.effective, nameOf)}
+                              {v.source === "guest" && (
+                                <span className="block text-ink-muted">
+                                  From the guest&apos;s RSVP
+                                </span>
+                              )}
+                              {v.guestDiffers && (
+                                <span className="block text-ink-muted">
+                                  Guest said: {stayLabel(v.guestDiffers, nameOf)}
+                                </span>
+                              )}
+                            </>
+                          ),
+                        },
+                      ],
+                    };
+                  })}
+                />
+              ) : (
+                <ul className="divide-y divide-border-hairline">
+                  {data.attending.map((g) => {
+                    const v = stayView(data.stays.get(g.id));
+                    return (
+                      <li
+                        key={g.id}
+                        className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
+                      >
+                        <span className="min-w-0 break-words">
+                          <span className="text-body-md font-semibold">{g.name}</span>
+                          {g.household && (
+                            <span className="block text-body-sm text-ink-muted">{g.household}</span>
+                          )}
+                        </span>
+                        <span className="text-body-md">
+                          {stayLabel(v.effective, nameOf)}
+                          {v.source === "guest" && (
+                            <span className="block text-body-sm text-ink-muted">
+                              From the guest&apos;s RSVP
+                            </span>
+                          )}
+                          {v.guestDiffers && (
+                            <span className="block text-body-sm text-ink-muted">
+                              Guest said: {stayLabel(v.guestDiffers, nameOf)}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               <p>
                 <a href={`${base}/plan/lodging/export`} className={linkRow} download>
                   Download who&apos;s staying where (CSV)

@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -22,8 +23,10 @@ export default async function SharedPage({ params }: { params: Promise<{ w: stri
 
   return (
     <div className="max-w-xl space-y-8">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Shared with you</h1>
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Shared with you
+        </h1>
         <p className="text-body-lg text-ink-muted">
           You&apos;re signed in as <Badge tone="neutral">{ROLE_LABELS[role]}</Badge>.{" "}
           {canChange
@@ -78,9 +81,7 @@ export default async function SharedPage({ params }: { params: Promise<{ w: stri
                       <time dateTime={c.createdAt}>{formatCommentDate(c.createdAt)}</time>
                     </span>
                   </p>
-                  <p className="line-clamp-4 whitespace-pre-wrap break-words text-body-md">
-                    {c.body}
-                  </p>
+                  <RichNoteContent value={c.body} className="line-clamp-4 text-body-md" />
                   <p className="text-body-sm text-ink-muted">
                     {KIND_LABELS[c.kind]}:{" "}
                     <Link

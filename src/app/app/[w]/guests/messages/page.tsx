@@ -67,7 +67,9 @@ export default async function GuestMessagesPage({
   if (!hasCapability(access, "guests.manage")) {
     return (
       <div className="max-w-3xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Guest emails</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Guest emails
+        </h1>
         <Card>
           <p className="text-body-md">
             Guest emails hold guests&apos; addresses and replies, so they are limited to people who
@@ -97,8 +99,10 @@ export default async function GuestMessagesPage({
 
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-3">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Guest emails</h1>
+      <header className="workspace-page-summary space-y-3">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Guest emails
+        </h1>
         <p className="text-body-lg text-ink-muted">
           Prepare a confirmation for guests who have replied, or a reminder for people you&apos;re
           still waiting on. Read each one first: nothing goes out until the workspace owner approves

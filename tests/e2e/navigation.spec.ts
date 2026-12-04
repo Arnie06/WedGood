@@ -1,13 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import {
-  adminClient,
-  anonClient,
-  createWedding,
-  localStack,
-  withSuperuser,
-} from "../integration/helpers";
+import { pick, openSections } from "./pick";
+import { adminClient, anonClient, createWedding, localStack } from "../integration/helpers";
 
 // Drives the real app against the real local Supabase stack (see membership.spec.ts).
 let stackUp = true;
@@ -46,48 +41,51 @@ async function signIn(page: Page, email: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
 }
 
-test("every bottom-nav item and every More link opens a real page", async ({ page }) => {
+test("the mobile section bar opens five sections in order and Home returns to the dashboard", async ({
+  page,
+}) => {
   const { email, wedding } = await ownerWithWorkspace("nav");
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, email);
   await page.goto(`/app/${wedding}`);
 
   const nav = page.getByRole("navigation", { name: "Workspace" });
-  for (const label of ["Discover", "Plan", "Guests", "More", "Home"]) {
-    await nav.getByRole("link", { name: label }).click();
-    await expect(nav.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page.getByText("We couldn't find that page")).toHaveCount(0);
+  const phases = ["Vendors", "Plan", "Guests", "Money", "Share"];
+  await expect(nav.getByRole("link")).toHaveText(phases);
+  for (const label of phases) {
+    const phase = nav.getByRole("link", { name: label, exact: true });
+    await phase.click();
+    await expect(phase).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 1, name: label, exact: true })).toBeVisible();
   }
-
-  await nav.getByRole("link", { name: "More" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "More" })).toBeVisible();
-  const hrefs = await page
-    .getByRole("main")
-    .getByRole("link")
-    .evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).getAttribute("href")));
-  expect(hrefs.length).toBeGreaterThanOrEqual(6);
-  for (const href of hrefs) {
-    const response = await page.goto(href!);
-    expect(response?.status(), href!).toBe(200);
-    await expect(page.locator("h1").first()).toBeVisible();
-  }
+  await expect(page.getByRole("heading", { name: "Coordinator handoffs" })).toBeVisible();
+  await page.getByRole("banner").getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(`/app/${wedding}`);
 });
 
-test("More page has no axe violations or overflow at 320 and 1280", async ({ page }) => {
+test("section pages reflow at five widths and pass axe on mobile and desktop", async ({
+  page,
+}, info) => {
   const { email, wedding } = await ownerWithWorkspace("nav-a11y");
   await signIn(page, email);
-  for (const width of [320, 1280]) {
+  for (const width of [320, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`/app/${wedding}/more`);
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-      .analyze();
-    expect(results.violations).toEqual([]);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    for (const path of ["vendors", "plan/overview", "guests/overview", "money", "share"]) {
+      await page.goto(`/app/${wedding}/${path}`);
+      if (width === 320 || width === 1280) {
+        const results = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+          .analyze();
+        expect(results.violations, path).toEqual([]);
+      }
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, path).toBeLessThanOrEqual(0);
+      if (path === "plan/overview" || (path === "money" && (width === 320 || width === 1280))) {
+        await page.screenshot({ path: info.outputPath(`${path.replace("/", "-")}-${width}.png`) });
+      }
+    }
   }
 });
 
@@ -103,84 +101,144 @@ test("landing offers sign-up and sign-in and no longer says accounts are closed"
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
 });
 
-test("quick add reaches a new task, guest, venue or vendor from any page", async ({ page }) => {
-  const { email, wedding } = await ownerWithWorkspace("quick-add");
-  await signIn(page, email);
-  await page.goto(`/app/${wedding}/settings/event`);
-
-  const add = page.getByRole("banner").getByRole("button", { name: "Add" });
-  await add.click();
-  await expect(add).toHaveAttribute("aria-expanded", "true");
-  const labels = await page.getByRole("banner").getByRole("link").allInnerTexts();
-  expect(labels).toEqual(["Add a task", "Add a guest", "Save a venue", "Save a vendor"]);
-
-  // Opens the matching sheet, and tidies the URL so a reload doesn't reopen it.
-  await page.getByRole("link", { name: "Add a guest" }).click();
-  await expect(page.getByRole("dialog", { name: "Add a guest" })).toBeVisible();
-  await expect(page.getByLabel(/^Name/)).toBeFocused();
-  await expect(page).toHaveURL(new RegExp(`/guests$`));
-  await page.keyboard.press("Escape");
-
-  await page.getByRole("banner").getByRole("button", { name: "Add" }).click();
-  await page.getByRole("link", { name: "Add a task" }).click();
-  await expect(page.getByRole("dialog", { name: "Add a task" })).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await page.getByRole("banner").getByRole("button", { name: "Add" }).click();
-  await page.getByRole("link", { name: "Save a vendor" }).click();
-  await expect(page.getByRole("dialog", { name: "Add a vendor" })).toBeVisible();
-  await expect(page).toHaveURL(/\/discover$/);
-});
-
-test("quick add closes on Escape and outside click, returning focus; viewers don't get it", async ({
+test("the rail and mobile section menu show ordered subpages with breadcrumbs", async ({
   page,
 }) => {
-  const { email, wedding } = await ownerWithWorkspace("quick-add-kb");
+  const { email, wedding } = await ownerWithWorkspace("nav-sections");
   await signIn(page, email);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/app/${wedding}`);
-  const add = page.getByRole("banner").getByRole("button", { name: "Add" });
-  await add.click();
-  await page.keyboard.press("Escape");
-  await expect(add).toHaveAttribute("aria-expanded", "false");
-  await expect(add).toBeFocused();
-  await add.click();
-  await page.getByRole("heading", { level: 1 }).click();
-  await expect(add).toHaveAttribute("aria-expanded", "false");
-
-  // A viewer has none of these capabilities, so there is nothing to offer.
-  const viewerEmail = `quick-viewer-${randomUUID()}@example.test`;
-  const { data, error } = await adminClient().auth.admin.createUser({
-    email: viewerEmail,
-    password,
-    email_confirm: true,
-  });
-  if (error || !data.user) throw error ?? new Error("createUser failed");
-  await withSuperuser((db) =>
-    db.query("insert into public.memberships (wedding_id, user_id, role) values ($1,$2,'viewer')", [
-      wedding,
-      data.user.id,
-    ]),
+  const rail = page.getByRole("navigation", { name: "Workspace" });
+  const toggle = rail.getByRole("button", { name: "Vendors pages" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await rail.getByRole("link").allTextContents()).toEqual([
+    "Home",
+    "Vendors",
+    "Venues",
+    "Vendor list",
+    "Compare quotes",
+    "Mood boards",
+    "All saved",
+    "Plan",
+    "Guests",
+    "Money",
+    "Share",
+    "Settings",
+  ]);
+  await rail.getByRole("link", { name: "Venues", exact: true }).click();
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs.getByRole("listitem")).toHaveText(["Home", "Vendors", "Venues"]);
+  await expect(rail.getByRole("link", { name: "Venues", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
   );
-  await page.context().clearCookies();
-  await signIn(page, viewerEmail);
-  await page.goto(`/app/${wedding}`);
-  await expect(page.getByRole("banner").getByRole("button", { name: "Add" })).toHaveCount(0);
+
+  for (const [old, now] of [
+    ["prospect", "vendors"],
+    ["prepare", "vendors"],
+    ["prepare?weights=1", "vendors?weights=1"],
+    ["promote", "guests/overview"],
+    ["package", "share"],
+    ["pay", "money"],
+  ]) {
+    await page.goto(`/app/${wedding}/${old}`);
+    await expect(page).toHaveURL(`/app/${wedding}/${now}`);
+  }
+  await page.goto(`/app/${wedding}/more`);
+  await expect(page).toHaveURL(`/app/${wedding}`);
+  await page.goto(`/app/${wedding}/discover/venues`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("summary").filter({ hasText: "Vendors pages" }).click();
+  const mobile = page.getByRole("navigation", { name: "Vendors pages" });
+  await mobile.getByRole("link", { name: "Vendor list", exact: true }).click();
+  await expect(crumbs.getByRole("listitem")).toHaveText(["Home", "Vendors", "Vendor list"]);
+  await expect(mobile).toBeHidden();
 });
 
-test("the open quick-add menu passes axe at 320 and 1280", async ({ page }) => {
-  const { email, wedding } = await ownerWithWorkspace("quick-add-a11y");
+test("Vendors saves preferences and saved venues explain fit using the saved criteria", async ({
+  page,
+}) => {
+  const { email, wedding } = await ownerWithWorkspace("planning-preferences");
   await signIn(page, email);
+  await page.goto(`/app/${wedding}/vendors`);
+  await page.getByRole("button", { name: "Set preferences" }).click();
+  const form = page.getByRole("dialog", { name: "Planning preferences" });
+  await form.getByLabel("Preferred regions").fill("Sonoma\nSanta Barbara");
+  await expect(form.getByLabel("Style and atmosphere")).toHaveCount(0);
+  await expect(form.getByLabel("Venue and vendor requirements")).toHaveCount(0);
+  await form.getByLabel("Priorities and non-negotiables").fill("Garden dinner");
+  await form.getByLabel("Maximum travel time").fill("900");
+  await form.getByRole("button", { name: "Save preferences" }).click();
+  await expect(form.getByText("Enter a whole number from 1 to 720.")).toBeVisible();
+  await form.getByLabel("Maximum travel time").fill("90");
+  await form.getByRole("button", { name: "Save preferences" }).click();
+  await expect(form).toBeHidden();
+  await page.reload();
+  await expect(page.getByText("Garden dinner")).toBeVisible();
+  await expect(page.getByText("Up to 90 minutes")).toBeVisible();
+
+  await page.goto(`/app/${wedding}/discover/venues`);
+  await page.getByRole("button", { name: "Add a venue" }).click();
+  await openSections(page.getByRole("dialog"));
+  const venue = page.getByRole("dialog", { name: "Add a venue" });
+  await venue.getByLabel(/^Name/).fill("Garden venue");
+  await venue.getByLabel(/^City or town/).fill("Sonoma");
+  await pick(venue, "Country", "United States");
+  await pick(venue, "State", "California");
+  await venue.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("100% match · 1 of 1 checks known")).toBeVisible();
+  await page.getByText("100% match · 1 of 1 checks known").click();
+  await expect(
+    page.getByText("Saved location or region includes a preferred region"),
+  ).toBeVisible();
+});
+
+test("documents has no standalone page or navigation entry", async ({ page }) => {
+  const { email, wedding } = await ownerWithWorkspace("nav-documents");
+  await signIn(page, email);
+  for (const path of ["plan/overview", "money", "share"]) {
+    await page.goto(`/app/${wedding}/${path}`);
+    await expect(page.getByRole("link", { name: "Documents", exact: true })).toHaveCount(0);
+  }
+  const response = await page.goto(`/app/${wedding}/plan/documents`);
+  expect(response?.status()).toBe(404);
+});
+
+test("checklist is in Plan, guest tools in Guests, and wedding details in Settings", async ({
+  page,
+}) => {
+  const { email, wedding } = await ownerWithWorkspace("nav-settings");
+  await signIn(page, email);
+  const base = `/app/${wedding}`;
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`/app/${wedding}`);
-    await page.getByRole("banner").getByRole("button", { name: "Add" }).click();
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-      .analyze();
-    expect(results.violations).toEqual([]);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    await page.goto(`${base}/plan/overview`);
+    const tools = page.getByRole("list", { name: "Plan tools" });
+    await expect(tools.getByRole("link", { name: /Checklist/ })).toBeVisible();
+    await expect(tools.getByRole("link", { name: /Wedding details/ })).toHaveCount(0);
+    await page.goto(`${base}/guests/overview`);
+    const guestTools = page.getByRole("list", { name: "Guests tools" });
+    for (const name of [/Guest list/, /Invitations & RSVPs/, /Seating/, /Meals/]) {
+      await expect(guestTools.getByRole("link", { name })).toBeVisible();
+    }
+    if (width < 1024) {
+      await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+    } else {
+      await page
+        .getByRole("navigation", { name: "Workspace" })
+        .getByRole("link", { name: "Settings", exact: true })
+        .click();
+    }
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    const settings = page.getByRole("list", { name: "Settings tools" });
+    await expect(settings.getByRole("link", { name: /Wedding details/ })).toBeVisible();
+    await settings.getByRole("link", { name: /People & access/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "People and access" })).toBeVisible();
+    await page.goto(`${base}/plan`);
+    await expect(
+      page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Plan" }),
+    ).toBeVisible();
   }
 });

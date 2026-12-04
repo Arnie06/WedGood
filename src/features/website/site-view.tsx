@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Ornament } from "@/components/ui/ornament";
@@ -109,9 +110,7 @@ export function SiteView({ site, banner, rsvpHref }: SiteViewProps) {
                     </p>
                     {e.when && <p className="text-body-md break-words">{e.when}</p>}
                     {e.where && <p className="text-body-md break-words">{e.where}</p>}
-                    {e.notes && (
-                      <p className="whitespace-pre-line text-body-md break-words">{e.notes}</p>
-                    )}
+                    {e.notes && <RichNoteContent value={e.notes} className="text-body-md" />}
                     {e.visibility === "invited" && (
                       <p className="text-body-sm text-ink-muted">
                         Shared with invited guests only.
@@ -154,7 +153,7 @@ export function SiteView({ site, banner, rsvpHref }: SiteViewProps) {
                 <CardTitle as="h3">{h.name}</CardTitle>
                 {h.address && <p className="text-body-md break-words">{h.address}</p>}
                 {h.phone && <p className="text-body-md break-words">{h.phone}</p>}
-                {h.note && <Prose>{h.note}</Prose>}
+                {h.note && <RichNoteContent value={h.note} className="text-body-md" />}
                 {h.blocks.map((b, j) => (
                   <div
                     key={`${b.checkIn}-${j}`}

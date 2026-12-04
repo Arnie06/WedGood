@@ -91,15 +91,16 @@ test("move a venue through the pipeline; the stage persists and filters the list
   await signInViaUi(page, owner);
   await page.goto(`/app/${wedding}/discover/${id}`);
 
-  const stage = page.getByLabel(/^Where things stand/);
+  // A dropdown in the Planning card, no tray; picking a stage saves it.
+  const stage = page.getByRole("combobox", { name: "Stage" });
+  await expect(page.getByRole("button", { name: "Change stage" })).toHaveCount(0);
   await expect(stage).toHaveValue("saved");
   // Booked is not offered; it needs a commitment, which comes later.
   await expect(stage.locator("option[value=booked]")).toHaveCount(0);
   await stage.selectOption("contacted");
-  await page.getByRole("button", { name: "Update stage" }).click();
   await expect(page.getByText("Stage updated.")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel(/^Where things stand/)).toHaveValue("contacted");
+  await expect(stage).toHaveValue("contacted");
   expect(await scalar("select stage v from public.candidates where id=$1", [id])).toBe("contacted");
 
   await page.goto(`/app/${wedding}/discover`);
@@ -118,26 +119,29 @@ test("enter a quote cost by cost; unknowns are never zero and the total says whe
   const wedding = await createWedding(owner, { name: "Flow", guests: 100 });
   const id = await venue(owner, wedding);
   await signInViaUi(page, owner);
-  await page.goto(`/app/${wedding}/discover/${id}`);
-  await expect(page.getByText(/No quotes yet/)).toBeVisible();
+  await page.goto(`/app/${wedding}/discover/${id}?tab=quotes`);
+  await expect(page.getByText("No quotes added yet.")).toBeVisible();
 
   await page.getByRole("button", { name: "Add a quote" }).click();
   await page.getByLabel(/^Name this quote/).fill("Saturday package");
   await page.getByRole("button", { name: "Save and add costs" }).click();
-  await page.waitForURL(/\/quotes\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Saturday package" })).toBeVisible();
+  // The new quote opens on the venue's Quotes tab with the Add a cost tray already open.
+  await page.waitForURL(/\?tab=quotes&quote=[0-9a-f-]{36}$/);
+  const add = page.getByRole("dialog", { name: "Add a cost" });
+  await expect(add).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Saturday package" })).toBeAttached();
   await expect(page.getByTestId("known-total")).toContainText("$0.00");
   await expect(page.getByTestId("completeness")).toHaveText("No costs entered yet.");
 
-  await page.getByRole("button", { name: "Add a cost" }).click();
-  const add = page.getByRole("dialog", { name: "Add a cost" });
   // Per-guest dinner with a 120-guest minimum, used as the base for a percentage.
   await add.getByLabel(/^What is this cost for/).fill("Dinner service");
   await add.getByLabel(/^How is it priced/).selectOption("per_guest");
   await add.getByLabel(/^Price per guest/).fill("95");
   await add.getByLabel(/^Minimum guests/).fill("120");
   await add.getByLabel(/^Do service charge/).selectOption("yes");
-  await add.getByLabel(/^Where did this come from/).fill("Email from the caterer, Nov 3");
+  await add
+    .getByRole("textbox", { name: /^Where did this come from/ })
+    .fill("Email from the caterer, Nov 3");
   await add.getByRole("button", { name: "Add this cost" }).click();
   await expect(add.getByText("Cost added.")).toBeVisible();
   await expect(add.getByLabel(/^What is this cost for/)).toHaveValue("");
@@ -158,6 +162,8 @@ test("enter a quote cost by cost; unknowns are never zero and the total says whe
   await expect(dinner).toContainText("Source: Email from the caterer, Nov 3");
   const service = lineCard(page, "Service charge");
   await expect(service.getByTestId("line-amount")).toHaveText("$2,508.00");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeHidden();
   await expect(page.getByTestId("known-total")).toContainText("$13,908.00");
   await expect(page.getByTestId("known-total")).toContainText("so far");
   await expect(page.getByTestId("completeness")).toHaveText(
@@ -171,8 +177,6 @@ test("enter a quote cost by cost; unknowns are never zero and the total says whe
   ).toBeNull();
 
   // Fill in the unknown through the edit tray; the total becomes complete.
-  await page.keyboard.press("Escape");
-  await expect(add).toBeHidden();
   await page.getByRole("button", { name: "Edit Venue fee" }).click();
   const edit = page.getByRole("dialog", { name: "Edit cost" });
   await edit.getByLabel(/^Amount/).fill("5,000");
@@ -190,20 +194,20 @@ test("enter a quote cost by cost; unknowns are never zero and the total says whe
   await add.getByRole("button", { name: "Add this cost" }).click();
   const chairs = lineCard(page, "Chairs");
   await expect(chairs).toContainText("Already covered by “Venue fee”");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeHidden();
   await expect(page.getByTestId("known-total")).toContainText("$18,908.00");
 
   // The venue fee can't be removed while Chairs says it is included in it.
-  await page.keyboard.press("Escape");
-  await expect(add).toBeHidden();
   await page.getByRole("button", { name: "Edit Venue fee" }).click();
   await edit.getByRole("button", { name: /^Remove/ }).click();
   await expect(edit.getByText(/say they're included in this one/)).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // The quote appears on the venue's page with its honest subtotal.
-  await page.goto(`/app/${wedding}/discover/${id}`);
-  await expect(page.getByText("Known so far: $18,908.00")).toBeVisible();
-  await expect(page.getByText("Every required cost has an amount.")).toBeVisible();
+  // The quote's row in the list carries its honest subtotal.
+  const row = page.getByRole("navigation", { name: "Quotes from Garden House" }).getByRole("link");
+  await expect(row).toContainText("$18,908.00 known total");
+  await expect(row).toHaveAttribute("aria-current", "true");
 });
 
 test("per-guest costs need a guest count rather than a guess", async ({ page }) => {
@@ -220,7 +224,7 @@ test("per-guest costs need a guest count rather than a guess", async ({ page }) 
     p_amount_minor: 9500,
   });
   await signInViaUi(page, owner);
-  await page.goto(`/app/${wedding}/discover/${id}/quotes/${quote}`);
+  await page.goto(`/app/${wedding}/discover/${id}/quotes/${quote}?tab=costs`);
   const line = lineCard(page, "Dinner");
   await expect(line).toContainText("Not known yet");
   await expect(line).toContainText("set a guest count in event settings");
@@ -275,12 +279,15 @@ test("a viewer can read quotes but not change them; others get a 404", async ({ 
     ]),
   );
   await signInViaUi(page, viewer);
-  await page.goto(`/app/${wedding}/discover/${id}`);
+  await page.goto(`/app/${wedding}/discover/${id}?tab=quotes`);
   await expect(page.getByRole("link", { name: "Saturday package" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add a quote" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Update stage" })).toHaveCount(0);
+  await page.goto(`/app/${wedding}/discover/${id}`);
+  await expect(page.getByRole("combobox", { name: "Stage" })).toHaveCount(0);
   await page.goto(`/app/${wedding}/discover/${id}/quotes/${quote}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saturday package" })).toBeVisible();
+  await page.waitForURL(`**/discover/${id}?tab=quotes&quote=${quote}`);
+  await expect(page.getByRole("heading", { level: 3, name: "Saturday package" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add a cost|Edit quote/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Add this cost|Save details/ })).toHaveCount(0);
   expect((await page.goto(`/app/${wedding}/discover/${id}/quotes/new`))?.status()).toBe(404);
 
@@ -345,7 +352,7 @@ test("quote pages pass axe and reflow at 320px and 1280px", async ({ page }) => 
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       if (name === "quote-detail") {
-        for (const summary of await page.locator("summary").all()) await summary.click();
+        for (const summary of await page.locator("summary:visible").all()) await summary.click();
       }
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -361,4 +368,101 @@ test("quote pages pass axe and reflow at 320px and 1280px", async ({ page }) => 
       });
     }
   }
+});
+
+test("save a quote with files and a link from the candidate page", async ({ page }) => {
+  const owner = await appUser("quote-files");
+  const wedding = await createWedding(owner, { name: "Quote files" });
+  const id = await venue(owner, wedding);
+  await signInViaUi(page, owner);
+  await page.goto(`/app/${wedding}/discover/${id}?tab=quotes`);
+  await page.getByRole("button", { name: "Add a quote" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel(/^Name this quote/).fill("Winter package");
+  await form.getByLabel("Link to the quote").fill("https://example.test/winter");
+  const files = form.getByLabel("Upload quote files");
+  await files.setInputFiles({
+    name: "bad.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("Invalid PDF"),
+  });
+  await form.getByRole("button", { name: "Save and add costs" }).click();
+  await expect(form.getByText("Check the quote files and try again.")).toBeVisible();
+  await expect(form.getByLabel(/^Name this quote/)).toHaveValue("Winter package");
+  await files.setInputFiles(
+    ["Package details", "Pricing schedule"].map((name) => ({
+      name: `${name}.pdf`,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7\n%%EOF"),
+    })),
+  );
+  await form.getByRole("button", { name: "Save and add costs" }).click();
+  await expect(page.getByRole("dialog", { name: "Add a cost" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { level: 3, name: "Winter package" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open the quote/ })).toHaveAttribute(
+    "href",
+    "https://example.test/winter",
+  );
+  const section = page.getByRole("region", { name: "Quote files" });
+  for (const name of ["Package details", "Pricing schedule"]) {
+    await expect(section.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  const stored = await owner.client.from("proposals").select("id").eq("candidate_id", id);
+  expect(stored.data).toHaveLength(1);
+});
+
+test("venue and quote tabs each show only their own content", async ({ page }) => {
+  const owner = await appUser("quote-tabs");
+  const wedding = await createWedding(owner, { name: "Tabs", guests: 100 });
+  const id = await venue(owner, wedding);
+  const quote = await quoteViaRpc(owner, wedding, id);
+  await signInViaUi(page, owner);
+
+  await page.goto(`/app/${wedding}/discover/${id}`);
+  const sections = page.getByRole("navigation", { name: "Record sections" });
+  const tab = (name: string) => sections.getByRole("link", { name, exact: true });
+  const panels = {
+    Details: page.getByRole("heading", { level: 2, name: "Details" }),
+    Quotes: page.getByRole("heading", { level: 2, name: "Quotes" }),
+    Spaces: page.getByRole("heading", { level: 2, name: "Spaces" }),
+    Comments: page.getByRole("heading", { level: 2, name: "Comments" }),
+  };
+  await expect(tab("Details")).toHaveAttribute("aria-current", "page");
+  await expect(panels.Details).toBeVisible();
+  for (const other of ["Quotes", "Spaces", "Comments"] as const) {
+    await expect(panels[other]).toHaveCount(0);
+  }
+  for (const name of ["Quotes", "Spaces", "Comments"] as const) {
+    await tab(name).click();
+    await expect(tab(name)).toHaveAttribute("aria-current", "page");
+    await expect(panels[name]).toBeVisible();
+    for (const other of Object.keys(panels).filter((k) => k !== name)) {
+      await expect(panels[other as keyof typeof panels]).toHaveCount(0);
+    }
+  }
+  // An unknown tab falls back to the first one rather than showing nothing.
+  await page.goto(`/app/${wedding}/discover/${id}?tab=nonsense`);
+  await expect(panels.Details).toBeVisible();
+
+  // On a wide screen the Quotes tab shows the list with the first quote open beside it.
+  await page.goto(`/app/${wedding}/discover/${id}?tab=quotes`);
+  const list = page.getByRole("navigation", { name: "Quotes from Garden House" });
+  const detail = page.getByTestId("quote-detail");
+  await expect(list).toBeVisible();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("heading", { level: 4, name: /^Costs/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Spaces" })).toHaveCount(0);
+
+  // On a phone they take turns: the list first, then the quote with a way back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(list).toBeVisible();
+  await expect(detail).toBeHidden();
+  await list.getByRole("link", { name: /Saturday package/ }).click();
+  await page.waitForURL(`**/discover/${id}?tab=quotes&quote=${quote}`);
+  await expect(detail).toBeVisible();
+  await expect(list).toBeHidden();
+  await detail.getByRole("link", { name: "All quotes" }).click();
+  await expect(list).toBeVisible();
+  await expect(detail).toBeHidden();
 });

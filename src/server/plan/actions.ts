@@ -4,10 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { parseTaskInput, type TaskField } from "@/domain/tasks/input";
+import { parseLinkValue, type LinkOption, type TaskLink } from "@/domain/tasks/links";
 import { CHECKLIST_TEMPLATE } from "@/domain/tasks/templates";
 import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard";
 import { createUserClient } from "@/server/supabase/server";
-import { friendlyPlanError } from "./errors";
+import { friendlyPlanError, LINK_UNAVAILABLE } from "./errors";
+import { linkOptions, loadLinkTargets } from "./links";
+import { loadAssigneeOptions, type AssigneeOption } from "./queries";
 
 export type PlanActionState =
   | { status: "idle" }
@@ -15,9 +18,11 @@ export type PlanActionState =
   | {
       status: "error";
       message: string;
-      fieldErrors: Partial<Record<TaskField, string>>;
-      values: Partial<Record<TaskField | "assignee", string>>;
+      fieldErrors: Partial<Record<TaskField | "link", string>>;
+      values: Partial<Record<TaskFormField, string>>;
     };
+
+type TaskFormField = TaskField | "assignee" | "link";
 
 const uuid = z.uuid();
 const version = z.coerce.number().int().min(1);
@@ -25,8 +30,8 @@ const idemKey = z.string().min(8).max(128);
 
 function fail(
   message: string,
-  fieldErrors: Partial<Record<TaskField, string>> = {},
-  values: Partial<Record<TaskField | "assignee", string>> = {},
+  fieldErrors: Partial<Record<TaskField | "link", string>> = {},
+  values: Partial<Record<TaskFormField, string>> = {},
 ): PlanActionState {
   return { status: "error", message, fieldErrors, values };
 }
@@ -55,7 +60,24 @@ function readTaskValues(form: FormData) {
     notes: get("notes"),
     dueDate: get("dueDate"),
     assignee: get("assignee"),
+    link: get("link"),
   };
+}
+
+/** The RPC arguments for a link; absent when the task isn't about anything. */
+function linkArgs(link: TaskLink | null) {
+  return link ? { p_link_kind: link.kind, p_link_id: link.id } : {};
+}
+
+/** Database link errors belong next to the "Related to" field. */
+function failWith(
+  error: { code?: string; message?: string },
+  values: Partial<Record<TaskFormField, string>>,
+) {
+  const message = friendlyPlanError(error);
+  return message === LINK_UNAVAILABLE
+    ? fail("Please check the highlighted details.", { link: message }, values)
+    : fail(message, {}, values);
 }
 
 /** Assignee select value: "" means unassigned (null), otherwise a user id (validated by the database). */
@@ -103,6 +125,9 @@ export async function createTask(_: PlanActionState, form: FormData): Promise<Pl
   if (!parsed.ok) return fail("Please check the highlighted details.", parsed.errors, values);
   const assignee = assigneeArg(values.assignee);
   if (!assignee.ok) return fail(friendlyPlanError({ code: "22023" }), {}, values);
+  const link = parseLinkValue(values.link);
+  if (!link.ok)
+    return fail("Please check the highlighted details.", { link: LINK_UNAVAILABLE }, values);
   const denied = await authorize(ws.data);
   if (denied) return denied;
 
@@ -114,8 +139,9 @@ export async function createTask(_: PlanActionState, form: FormData): Promise<Pl
     ...(parsed.value.notes !== null && { p_notes: parsed.value.notes }),
     ...(parsed.value.dueDate !== null && { p_due_date: parsed.value.dueDate }),
     ...(assignee.value !== null && { p_assignee: assignee.value }),
+    ...linkArgs(link.link),
   });
-  if (error) return fail(friendlyPlanError(error), {}, values);
+  if (error) return failWith(error, values);
   refresh(ws.data);
   return { status: "ok", message: "Task added.", ...(taskId ? { taskId } : {}) };
 }
@@ -132,6 +158,9 @@ export async function updateTask(_: PlanActionState, form: FormData): Promise<Pl
   if (!parsed.ok) return fail("Please check the highlighted details.", parsed.errors, values);
   const assignee = assigneeArg(values.assignee);
   if (!assignee.ok) return fail(friendlyPlanError({ code: "22023" }), {}, values);
+  const link = parseLinkValue(values.link);
+  if (!link.ok)
+    return fail("Please check the highlighted details.", { link: LINK_UNAVAILABLE }, values);
   const denied = await authorize(ids.data.workspaceId);
   if (denied) return denied;
 
@@ -144,8 +173,9 @@ export async function updateTask(_: PlanActionState, form: FormData): Promise<Pl
     ...(parsed.value.notes !== null && { p_notes: parsed.value.notes }),
     ...(parsed.value.dueDate !== null && { p_due_date: parsed.value.dueDate }),
     ...(assignee.value !== null && { p_assignee: assignee.value }),
+    ...linkArgs(link.link),
   });
-  if (error) return fail(friendlyPlanError(error), {}, values);
+  if (error) return failWith(error, values);
   refresh(ids.data.workspaceId);
   return { status: "ok", message: "Task saved." };
 }
@@ -258,4 +288,31 @@ export async function applyReschedule(
   if (error || typeof data !== "number") return fail(friendlyPlanError(error ?? {}));
   refresh(ws.data);
   redirect(`/app/${ws.data}/plan`);
+}
+
+export type QuickTaskOptions =
+  | { status: "ok"; links: LinkOption[]; assignees: AssigneeOption[] }
+  | { status: "error"; message: string };
+
+/**
+ * Choices for the quick-add tray (opened from any page), loaded when it opens rather than on every
+ * page. Same permission as adding a task; reads go through the member's own RLS.
+ */
+export async function loadQuickTaskOptions(workspaceId: string): Promise<QuickTaskOptions> {
+  const ws = uuid.safeParse(workspaceId);
+  if (!ws.success) return { status: "error", message: "Reload the page and try again." };
+  const denied = await authorize(ws.data);
+  if (denied) return { status: "error", message: friendlyPlanError({ code: "42501" }) };
+  try {
+    const [targets, assignees] = await Promise.all([
+      loadLinkTargets(ws.data),
+      loadAssigneeOptions(ws.data),
+    ]);
+    return { status: "ok", links: linkOptions(targets), assignees };
+  } catch {
+    return {
+      status: "error",
+      message: "We couldn't load your venues and events. You can still add the task.",
+    };
+  }
 }

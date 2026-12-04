@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardTitle } from "@/components/ui/card";
+import { CalendarClock, Receipt, Store } from "lucide-react";
+import { CollectionView, IconTile } from "@/components/ui/collection-view";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import { formatDateOnly, todayInZone } from "@/domain/dates/date-only";
 import { formatMinor } from "@/domain/money/money";
 import { PaymentForm } from "@/features/ledger/ledger-forms";
@@ -11,20 +13,29 @@ import { loadBudget } from "@/server/budget/queries";
 import { loadCandidatesByIds } from "@/server/candidates/queries";
 import { loadLedger } from "@/server/ledger/queries";
 import { loadWeddingSettings } from "@/server/workspace/queries";
+import { pageView } from "@/server/display/view";
 
 export const metadata: Metadata = { title: "Bookings and payments" };
 
 const link = "font-semibold text-action-emphasis underline underline-offset-4";
 
-export default async function BookingsPage({ params }: { params: Promise<{ w: string }> }) {
+export default async function BookingsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ w: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const access = await requireWorkspace((await params).w);
+  const query = await searchParams;
   const wid = access.wedding.id;
   const base = `/app/${wid}`;
   const canEdit = hasCapability(access, "budget.manage");
-  const [settings, budget, ledger] = await Promise.all([
+  const [settings, budget, ledger, view] = await Promise.all([
     loadWeddingSettings(wid),
     loadBudget(wid),
     loadLedger(wid),
+    pageView(wid, query, "list"),
   ]);
   const cur = settings.baseCurrency;
   const money = (n: number) => formatMinor(n, cur);
@@ -48,8 +59,8 @@ export default async function BookingsPage({ params }: { params: Promise<{ w: st
 
   return (
     <div className="space-y-6">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Bookings and payments
         </h1>
         <p className="text-body-lg text-ink-muted">
@@ -85,59 +96,87 @@ export default async function BookingsPage({ params }: { params: Promise<{ w: st
       </Card>
 
       <section aria-labelledby="bookings" className="space-y-4">
-        <h2 id="bookings" className="font-serif text-headline-sm">
-          Your bookings
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="bookings" className="font-serif text-headline-sm">
+            Your bookings
+          </h2>
+          {views.length > 0 && (
+            <ViewToggle
+              label="Bookings view"
+              path={`${base}/plan/budget/bookings`}
+              query={query}
+              view={view}
+            />
+          )}
+        </div>
         {views.length === 0 ? (
           <Card>
             <p className="text-body-md text-ink-muted">
               Nothing booked yet. Open a venue or vendor from{" "}
               <Link href={`${base}/discover`} className={link}>
-                Discover
+                All saved
               </Link>{" "}
               and choose “Record a booking” once you&apos;ve signed.
             </p>
           </Card>
         ) : (
-          <ul className="record-list">
-            {views.map((v) => {
+          <CollectionView
+            view={view}
+            label="Your bookings"
+            titleLabel="Booking"
+            headingLevel={3}
+            testId="bookings-collection"
+            sorting={{ path: `${base}/plan/budget/bookings`, query }}
+            totals={{ amount: money(committed), paid: money(paid), owed: money(owed) }}
+            columns={[
+              { key: "vendor", label: "Vendor" },
+              { key: "amount", label: "Committed", numeric: true },
+              { key: "paid", label: "Paid", numeric: true },
+              { key: "owed", label: "Owed", numeric: true },
+              { key: "next", label: "Next payment" },
+            ]}
+            items={views.map((v) => {
               const next = v.schedule.rows.find((r) => r.status !== "covered");
-              return (
-                <li key={v.commitment.id} className="space-y-1 px-4 py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <h3 className="min-w-0 text-body-md font-semibold wrap-anywhere">
-                      <Link
-                        href={`${base}/plan/budget/bookings/${v.commitment.id}`}
-                        className={`${link} inline-flex min-h-11 items-center`}
-                      >
-                        {v.commitment.title}
-                      </Link>
-                    </h3>
-                    <p className="text-body-md font-semibold tabular-nums">
-                      {money(v.commitment.amountMinor)}
-                    </p>
-                  </div>
-                  <p className="text-body-md text-ink-muted">
-                    {nameOf(v.commitment.candidateId) ?? "No vendor linked"} · Paid{" "}
-                    {money(v.netPaidMinor)} · Owed {money(v.outstandingMinor)}
-                  </p>
-                  <p className="flex flex-wrap items-center gap-2 text-body-sm text-ink-muted">
-                    {v.overpaidMinor > 0 && (
-                      <Badge tone="pending">Overpaid by {money(v.overpaidMinor)}</Badge>
-                    )}
-                    {v.schedule.rows.some((r) => r.status === "overdue") && (
-                      <Badge tone="pending">Past due</Badge>
-                    )}
-                    {next
-                      ? `Next: ${money(next.amountMinor - next.coveredMinor)} due ${formatDateOnly(next.dueOn)}`
+              return {
+                key: v.commitment.id,
+                title: v.commitment.title,
+                href: `${base}/plan/budget/bookings/${v.commitment.id}`,
+                visual: <IconTile icon={Receipt} />,
+                status: [
+                  ...(v.overpaidMinor > 0
+                    ? [{ tone: "pending" as const, label: `Overpaid by ${money(v.overpaidMinor)}` }]
+                    : []),
+                  ...(v.schedule.rows.some((r) => r.status === "overdue")
+                    ? [{ tone: "pending" as const, label: "Past due" }]
+                    : []),
+                ],
+                fields: [
+                  {
+                    key: "vendor",
+                    icon: Store,
+                    value: nameOf(v.commitment.candidateId) ?? "No vendor linked",
+                  },
+                  {
+                    key: "amount",
+                    value: money(v.commitment.amountMinor),
+                    sort: v.commitment.amountMinor,
+                  },
+                  { key: "paid", value: money(v.netPaidMinor), sort: v.netPaidMinor },
+                  { key: "owed", value: money(v.outstandingMinor), sort: v.outstandingMinor },
+                  {
+                    key: "next",
+                    icon: CalendarClock,
+                    sort: next?.dueOn ?? null,
+                    value: next
+                      ? `${money(next.amountMinor - next.coveredMinor)} due ${formatDateOnly(next.dueOn)}`
                       : v.schedule.state === "none"
                         ? "No payment schedule yet"
-                        : "Schedule fully covered"}
-                  </p>
-                </li>
-              );
+                        : "Schedule fully covered",
+                  },
+                ],
+              };
             })}
-          </ul>
+          />
         )}
       </section>
 

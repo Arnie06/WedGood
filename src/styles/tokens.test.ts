@@ -11,7 +11,7 @@ const designSpec = readFileSync(
 
 function tokenDeclarations(source: string): Map<string, string> {
   const declarations = new Map<string, string>();
-  for (const selector of [":root", "@theme static"]) {
+  for (const selector of [":root", "@theme static inline"]) {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const block = new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\n\\}`).exec(source)?.[1];
     if (!block) throw new Error(`tokens.css has no ${selector} block`);
@@ -27,13 +27,32 @@ function tokenDeclarations(source: string): Map<string, string> {
 
 const tokens = tokenDeclarations(css);
 
-function resolve(name: string, seen = new Set<string>()): string {
+type Mode = "light" | "dark";
+
+/** Splits `light-dark(a, b)` at its top-level comma (ADR-041); anything else is the same in both. */
+function pick(value: string, mode: Mode): string {
+  const inner = /^light-dark\(([\s\S]*)\)$/.exec(value)?.[1];
+  if (inner === undefined) return value;
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      return (mode === "light" ? inner.slice(0, i) : inner.slice(i + 1)).trim();
+    }
+  }
+  throw new Error(`Malformed light-dark(): ${value}`);
+}
+
+function resolve(name: string, mode: Mode = "light", seen = new Set<string>()): string {
   if (seen.has(name)) throw new Error(`Circular token reference at ${name}`);
   seen.add(name);
   const value = tokens.get(name);
   if (value === undefined) throw new Error(`Unknown token ${name}`);
-  const reference = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-  return reference ? resolve(reference, seen) : value.toLowerCase();
+  const chosen = pick(value, mode);
+  const reference = /^var\((--[\w-]+)\)$/.exec(chosen)?.[1];
+  return reference ? resolve(reference, mode, seen) : chosen.toLowerCase();
 }
 
 describe("Stitch tokens", () => {
@@ -115,14 +134,69 @@ const pairs: Array<[string, string, number, string]> = [
   ["--color-progress-fill", "--color-progress-track", NON_TEXT, "progress value"],
 ];
 
+const badgePairs: Array<[string, string, number, string]> = [
+  ["--color-status-info-fg", "--color-status-info-bg", TEXT, "info badge"],
+  ["--color-status-danger-fg", "--color-status-danger-bg", TEXT, "danger badge"],
+];
+
 describe("WCAG 2.2 AA contrast for semantic pairs", () => {
-  it.each(pairs)("%s on %s ≥ %d:1 (%s)", (fg, bg, min) => {
+  it.each([...pairs, ...badgePairs])("%s on %s ≥ %d:1 (%s)", (fg, bg, min) => {
     expect(contrastRatio(resolve(fg), resolve(bg))).toBeGreaterThanOrEqual(min);
   });
 
   it("rejects white text on the light blush primary", () => {
     expect(contrastRatio("#ffffff", resolve("--color-action-primary"))).toBeLessThan(TEXT);
     expect(resolve("--color-on-action-primary")).not.toBe("#ffffff");
+  });
+});
+
+describe("dark theme (ADR-041)", () => {
+  const colourTokens = [...tokens.keys()].filter(
+    (name) =>
+      name.startsWith("--color-") && !["--color-transparent", "--color-current"].includes(name),
+  );
+
+  it("gives every semantic colour a light and a dark value", () => {
+    expect(colourTokens.length).toBeGreaterThan(40);
+    for (const name of colourTokens) {
+      expect(tokens.get(name), name).toMatch(/^light-dark\(/);
+    }
+  });
+
+  it("keeps the light theme exactly as approved", () => {
+    expect(resolve("--color-canvas", "light")).toBe("#fbf9f6");
+    expect(resolve("--color-ink", "light")).toBe("#1b1c1a");
+  });
+
+  it("keeps blush as the primary fill with charcoal text, and gold as decoration", () => {
+    expect(resolve("--color-action-primary", "dark")).toBe("#d88c9a");
+    expect(resolve("--color-on-action-primary", "dark")).toBe("#1b1c1a");
+    expect(resolve("--color-accent-gold", "dark")).toBe("#d4af37");
+  });
+
+  it("uses a warm canvas, not neutral black", () => {
+    const hex = resolve("--color-canvas", "dark");
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [
+      number,
+      number,
+      number,
+    ];
+    expect(r).toBeGreaterThan(b);
+    expect(r).toBeGreaterThanOrEqual(g);
+  });
+
+  it.each([...pairs, ...badgePairs])("%s on %s ≥ %d:1 in dark (%s)", (fg, bg, min) => {
+    expect(contrastRatio(resolve(fg, "dark"), resolve(bg, "dark"))).toBeGreaterThanOrEqual(min);
+  });
+
+  it.each([
+    ["--color-ink", "--color-action-secondary-subtle", "text on a selected choice"],
+    ["--color-ink", "--color-nav-selected-bg", "text on a highlighted row"],
+    ["--color-ink", "--color-surface-muted", "text on a muted panel"],
+  ])("%s on %s ≥ 4.5:1 in both themes (%s)", (fg, bg) => {
+    for (const mode of ["light", "dark"] as const) {
+      expect(contrastRatio(resolve(fg, mode), resolve(bg, mode))).toBeGreaterThanOrEqual(TEXT);
+    }
   });
 });
 

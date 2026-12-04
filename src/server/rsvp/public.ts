@@ -7,6 +7,8 @@ import { hashInviteToken, isWellFormedInviteToken } from "@/server/members/invit
 import { parseDefinition } from "@/domain/guests/rsvp-form";
 import { parseClientIpConfig, throttleSubject } from "./client-ip";
 import { lodgingEnabled } from "@/server/lodging/flag";
+import type { GuestTheme } from "@/domain/display/theme";
+import { publicGuestTheme } from "@/server/theme/guest-theme";
 import { addToCalendarEnabled, formBuilderEnabled, guestDetailsEnabled } from "./flags";
 
 const status = z.enum(["pending", "accepted", "declined"]);
@@ -103,7 +105,7 @@ export function toPublicView(full: FullView): RsvpView {
 }
 
 export type RsvpLookup =
-  | { kind: "ok"; view: RsvpView }
+  | { kind: "ok"; view: RsvpView; theme: GuestTheme }
   | { kind: "invalid" }
   | { kind: "throttled" }
   | { kind: "unavailable" };
@@ -169,7 +171,7 @@ export function toPublicPartyView(full: FullPartyView): RsvpPartyView {
 }
 
 export type RsvpPartyLookup =
-  | { kind: "ok"; view: RsvpPartyView }
+  | { kind: "ok"; view: RsvpPartyView; theme: GuestTheme }
   | { kind: "invalid" }
   | { kind: "throttled" }
   | { kind: "unavailable" };
@@ -191,9 +193,12 @@ export async function lookupParty(raw: string): Promise<RsvpPartyLookup> {
   if (error) return error.code === "RS429" ? { kind: "throttled" } : { kind: "unavailable" };
   if (data === null) return { kind: "invalid" };
   const parsed = rsvpPartyViewSchema.safeParse(data);
-  return parsed.success
-    ? { kind: "ok", view: toPublicPartyView(parsed.data) }
-    : { kind: "unavailable" };
+  if (!parsed.success) return { kind: "unavailable" };
+  return {
+    kind: "ok",
+    view: toPublicPartyView(parsed.data),
+    theme: await publicGuestTheme(parsed.data.workspaceId),
+  };
 }
 
 /** Loads the invitation projection for a raw token. Failure reasons are deliberately collapsed. */
@@ -211,5 +216,10 @@ export async function lookupInvitation(raw: string): Promise<RsvpLookup> {
   if (error) return error.code === "RS429" ? { kind: "throttled" } : { kind: "unavailable" };
   if (data === null) return { kind: "invalid" };
   const parsed = rsvpViewSchema.safeParse(data);
-  return parsed.success ? { kind: "ok", view: toPublicView(parsed.data) } : { kind: "unavailable" };
+  if (!parsed.success) return { kind: "unavailable" };
+  return {
+    kind: "ok",
+    view: toPublicView(parsed.data),
+    theme: await publicGuestTheme(parsed.data.workspaceId),
+  };
 }

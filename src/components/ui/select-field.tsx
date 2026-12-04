@@ -28,11 +28,6 @@ export function SelectField({
         {label}
         {required && <span className="font-normal text-ink-muted"> (required)</span>}
       </label>
-      {hint && (
-        <p id={hintId} className="text-body-sm text-ink-muted">
-          {hint}
-        </p>
-      )}
       <select
         id={id}
         required={required}
@@ -46,6 +41,11 @@ export function SelectField({
       >
         {children}
       </select>
+      {hint && (
+        <p id={hintId} className="text-body-sm italic text-ink-muted">
+          {hint}
+        </p>
+      )}
       {error && (
         <p id={errorId} className="flex items-start gap-1.5 text-body-sm text-danger">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

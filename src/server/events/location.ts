@@ -16,6 +16,8 @@ export type VenueOption = {
   id: string;
   name: string;
   location: string | null;
+  /** The saved venue's photo id, if it has one; served by the discover photo route. */
+  photoId: string | null;
   seatedCapacity: number | null;
   ceremonyCapacity: number | null;
   spaces: VenueSpaceRecord[];
@@ -89,6 +91,7 @@ type VenueRow = {
   id: string;
   name: string;
   location: string | null;
+  photo_key?: string | null;
   archived_at: string | null;
   venues:
     | { seated_capacity: number | null; ceremony_capacity: number | null }
@@ -107,7 +110,9 @@ export async function loadVenueOptions(workspaceId: string): Promise<VenueOption
   const [venues, spaces] = await Promise.all([
     supabase
       .from("candidates")
-      .select("id, name, location, archived_at, venues(seated_capacity, ceremony_capacity)")
+      .select(
+        "id, name, location, photo_key, archived_at, venues(seated_capacity, ceremony_capacity)",
+      )
       .eq("wedding_id", workspaceId)
       .eq("kind", "venue")
       .is("archived_at", null)
@@ -132,6 +137,7 @@ export async function loadVenueOptions(workspaceId: string): Promise<VenueOption
       id: r.id,
       name: r.name,
       location: r.location,
+      photoId: r.photo_key?.split("/").at(-1) ?? null,
       seatedCapacity: f.seated,
       ceremonyCapacity: f.ceremony,
       spaces: byVenue.get(r.id) ?? [],

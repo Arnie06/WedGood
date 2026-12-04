@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
@@ -29,8 +30,12 @@ function Feedback({ state }: { state: ProposalActionState }) {
   );
 }
 
-/** Select plus an explicit button, so keyboard and screen-reader users never change stage by accident. */
-export function StageForm({
+/**
+ * The stage as a dropdown that saves when a new stage is picked. Saving waits a moment after
+ * the last change, so arrowing through the options with a keyboard saves once, not per step.
+ * Every movable stage can be picked again, so a slip is undone the same way.
+ */
+export function StageSelect({
   workspaceId,
   candidateId,
   version,
@@ -42,23 +47,24 @@ export function StageForm({
   stage: PipelineStage;
 }) {
   const [state, action, pending] = useTrayActionState(setCandidateStage, idle);
-  const reserved = stage === "booked" || stage === "cancelled";
+  const formRef = useRef<HTMLFormElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
-    <form action={action} className="space-y-3">
+    <form ref={formRef} action={action} className="w-full space-y-1" aria-busy={pending}>
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="candidateId" value={candidateId} />
       <input type="hidden" name="version" value={version} />
       <SelectField
-        label="Where things stand"
+        label="Stage"
         name="stage"
         defaultValue={stage}
-        disabled={reserved}
-        hint={
-          reserved
-            ? "Booking changes are made from the booking record."
-            : "Move this along as you hear back. Booking is recorded separately, with its costs."
-        }
         key={`${stage}-${version}`}
+        hint="Saves when you pick one. Booking is recorded separately, with its costs."
+        onChange={() => {
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => formRef.current?.requestSubmit(), 600);
+        }}
       >
         {PIPELINE_STAGES.filter((s) => MOVABLE_STAGES.includes(s.value) || s.value === stage).map(
           (s) => (
@@ -68,10 +74,17 @@ export function StageForm({
           ),
         )}
       </SelectField>
-      <Button type="submit" variant="secondary" size="sm" disabled={pending || reserved}>
-        {pending ? "Updating…" : "Update stage"}
-      </Button>
-      <Feedback state={state} />
+      <div aria-live="polite" className="min-h-6 text-body-md">
+        {pending ? (
+          <p className="text-ink-muted">Saving…</p>
+        ) : state.status === "error" ? (
+          <p role="alert" className="text-danger">
+            {state.message}
+          </p>
+        ) : state.status === "ok" ? (
+          <p className="text-action-secondary">{state.message}</p>
+        ) : null}
+      </div>
     </form>
   );
 }

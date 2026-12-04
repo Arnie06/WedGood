@@ -88,6 +88,10 @@ export default defineConfig({
       DOCUMENTS_ALLOW_UNSCANNED_DOWNLOADS: "true",
       // UX-11 is off by default; the suite runs with it on so the builder and questions are covered.
       RSVP_FORM_BUILDER: "on",
+      // ADR-043: place lookups call outside services; the suite never does, even when a
+      // developer turned them on in .env.local. Adapter behaviour is covered by unit tests.
+      REGION_GEOCODER: "off",
+      GEONAMES_USERNAME: "",
       // UX-15: `next start` is a production build, which turns public RSVP links off without a
       // trusted client-address header. Next's own server appends the socket address to this one.
       CLIENT_IP_HEADER: "x-forwarded-for",

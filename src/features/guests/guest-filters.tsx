@@ -6,7 +6,15 @@ import { cn } from "@/lib/cn";
 import { buttonClasses } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { TextField } from "@/components/ui/text-field";
-import { REPLY_FILTERS, REPLY_FILTER_LABELS, type ReplyFilter } from "@/domain/guests/replies";
+import {
+  OVERALL_REPLY_FILTERS,
+  OVERALL_REPLY_LABELS,
+  REPLY_FILTERS,
+  REPLY_FILTER_LABELS,
+  isOverallReplyFilter,
+  type OverallReplyFilter,
+  type ReplyFilter,
+} from "@/domain/guests/replies";
 
 /**
  * Search and filters that apply as you type or choose, with no "Apply" step. It is still a
@@ -24,6 +32,7 @@ export function GuestFilters({
   asksMeal,
   showArchived,
   filtering,
+  layout,
 }: {
   base: string;
   q: string;
@@ -33,11 +42,14 @@ export function GuestFilters({
   /** Events the replies can be shown for. Empty hides the selector. */
   events: readonly { id: string; name: string }[];
   event: string;
-  reply: ReplyFilter | "";
+  /** With an event chosen, that event's filters; with none, the across-all-events ones. */
+  reply: ReplyFilter | OverallReplyFilter | "";
   /** The chosen event offers meal choices; otherwise "without a meal" is not offered. */
   asksMeal: boolean;
   showArchived: boolean;
   filtering: boolean;
+  /** A view chosen on this page (`?layout=`), kept when filters change or clear. */
+  layout?: string | undefined;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -69,8 +81,8 @@ export function GuestFilters({
     for (const [key, value] of new FormData(form)) {
       if (typeof value === "string" && value !== "") params.set(key, value);
     }
-    // A reply filter means nothing without an event.
-    if (!params.has("event")) params.delete("reply");
+    // "Without a meal" and "not seated" belong to one event, so they do not survive choosing none.
+    if (!params.has("event") && !isOverallReplyFilter(params.get("reply"))) params.delete("reply");
     const query = params.toString();
     startTransition(() => {
       router.replace(query ? `${base}/guests?${query}` : `${base}/guests`, { scroll: false });
@@ -87,7 +99,8 @@ export function GuestFilters({
       }
     }
     window.clearTimeout(timer.current);
-    startTransition(() => router.replace(`${base}/guests`, { scroll: false }));
+    const kept = layout ? `?layout=${encodeURIComponent(layout)}` : "";
+    startTransition(() => router.replace(`${base}/guests${kept}`, { scroll: false }));
   }
 
   return (
@@ -99,9 +112,7 @@ export function GuestFilters({
         "grid grid-cols-2 gap-3 lg:items-end",
         events.length === 0
           ? "lg:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))]"
-          : event === ""
-            ? "lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]"
-            : "lg:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))]",
+          : "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)_repeat(2,minmax(0,0.9fr))]",
       )}
       role="search"
       onSubmit={(event) => {
@@ -110,6 +121,7 @@ export function GuestFilters({
       }}
     >
       {showArchived && <input type="hidden" name="view" value="archived" />}
+      {layout && <input type="hidden" name="layout" value={layout} />}
       <TextField
         label="Search by name or email"
         name="q"
@@ -125,13 +137,7 @@ export function GuestFilters({
       />
       {events.length > 0 && (
         <>
-          <SelectField
-            label="Show replies for"
-            name="event"
-            defaultValue={event}
-            onChange={apply}
-            className={event === "" ? "col-span-full lg:col-span-1" : undefined}
-          >
+          <SelectField label="Show replies for" name="event" defaultValue={event} onChange={apply}>
             <option value="">No event</option>
             {events.map((e) => (
               <option key={e.id} value={e.id}>
@@ -139,16 +145,20 @@ export function GuestFilters({
               </option>
             ))}
           </SelectField>
-          {event !== "" && (
-            <SelectField label="Reply" name="reply" defaultValue={reply} onChange={apply}>
-              <option value="">Any reply</option>
-              {REPLY_FILTERS.filter((f) => asksMeal || f !== "no_meal").map((f) => (
-                <option key={f} value={f}>
-                  {REPLY_FILTER_LABELS[f]}
-                </option>
-              ))}
-            </SelectField>
-          )}
+          <SelectField label="Reply" name="reply" defaultValue={reply} onChange={apply}>
+            <option value="">Any reply</option>
+            {event === ""
+              ? OVERALL_REPLY_FILTERS.map((f) => (
+                  <option key={f} value={f}>
+                    {OVERALL_REPLY_LABELS[f]}
+                  </option>
+                ))
+              : REPLY_FILTERS.filter((f) => asksMeal || f !== "no_meal").map((f) => (
+                  <option key={f} value={f}>
+                    {REPLY_FILTER_LABELS[f]}
+                  </option>
+                ))}
+          </SelectField>
         </>
       )}
       <SelectField label="Adult or child" name="age" defaultValue={age} onChange={apply}>

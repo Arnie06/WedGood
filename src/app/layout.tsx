@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { EB_Garamond, Manrope } from "next/font/google";
 import type { ReactNode } from "react";
+import { ThemeRestore } from "@/components/theme/theme-restore";
+import { THEME_SCRIPT } from "@/domain/display/theme";
 import { parsePublicEnv } from "@/lib/env";
 import "./globals.css";
 
@@ -19,12 +21,27 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#fbf9f6",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fbf9f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1917" },
+  ],
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={`${serif.variable} ${sans.variable}`}>
+    // The theme script sets data-theme before React hydrates (ADR-041), so the attribute differs.
+    <html lang="en" className={`${serif.variable} ${sans.variable}`} suppressHydrationWarning>
+      <head>
+        {/*
+          Runs while the HTML is parsed, before first paint. Next's pattern: "text/plain" on the
+          client so React does not warn about rendering a script it would never run.
+        */}
+        <script
+          type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+        />
+      </head>
       <body className="min-h-dvh antialiased">
         <a
           href="#main"
@@ -32,6 +49,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         >
           Skip to main content
         </a>
+        <ThemeRestore />
         {children}
       </body>
     </html>

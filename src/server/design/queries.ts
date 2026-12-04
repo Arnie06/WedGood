@@ -8,7 +8,9 @@ export type BoardSummary = {
   description: string | null;
   palette: string[];
   itemCount: number;
-  imageIds: string[];
+  coverItemId: string | null;
+  previewItemId: string | null;
+  category: string | null;
   version: number;
 };
 export type BoardItem = {
@@ -31,37 +33,30 @@ const kind = (v: string): ItemKind => (v === "image" || v === "link" ? v : "note
 /** RLS limits rows to members; archived boards are not listed. Pages also call requireWorkspace. */
 export async function loadBoards(workspaceId: string): Promise<BoardSummary[]> {
   const supabase = await createUserClient();
-  const [boards, items] = await Promise.all([
-    supabase
-      .from("design_boards")
-      .select("id, title, description, palette, version")
-      .eq("wedding_id", workspaceId)
-      .is("archived_at", null)
-      .order("created_at")
-      .limit(100),
-    supabase
-      .from("design_items")
-      .select("id, board_id, kind, position")
-      .eq("wedding_id", workspaceId)
-      .order("position")
-      .limit(5000),
-  ]);
-  if (boards.error || items.error) throw new Error("Could not load design boards");
-  return boards.data.map((b) => {
-    const mine = items.data.filter((i) => i.board_id === b.id);
-    return {
-      id: b.id,
-      title: b.title,
-      description: b.description,
-      palette: b.palette,
-      version: b.version,
-      itemCount: mine.length,
-      imageIds: mine
-        .filter((i) => i.kind === "image")
-        .slice(0, 4)
-        .map((i) => i.id),
-    };
-  });
+  const { data, error } = await supabase
+    .from("design_boards")
+    .select(
+      "id, title, description, palette, version, category, cover_item_id, items:design_items!design_items_wedding_id_board_id_fkey(id, kind)",
+    )
+    .eq("wedding_id", workspaceId)
+    .is("archived_at", null)
+    .order("created_at")
+    .order("position", { referencedTable: "items" })
+    .order("created_at", { referencedTable: "items" })
+    .limit(100);
+  if (error) throw new Error("Could not load design boards");
+  return data.map((board) => ({
+    id: board.id,
+    title: board.title,
+    description: board.description,
+    palette: board.palette,
+    version: board.version,
+    itemCount: board.items.length,
+    category: board.category,
+    coverItemId: board.cover_item_id,
+    previewItemId:
+      board.cover_item_id ?? board.items.find((item) => item.kind === "image")?.id ?? null,
+  }));
 }
 
 export async function loadBoard(workspaceId: string, boardId: string): Promise<BoardDetail | null> {
@@ -69,7 +64,7 @@ export async function loadBoard(workspaceId: string, boardId: string): Promise<B
   const [board, items] = await Promise.all([
     supabase
       .from("design_boards")
-      .select("id, title, description, palette, version")
+      .select("id, title, description, palette, version, category, cover_item_id")
       .eq("wedding_id", workspaceId)
       .eq("id", boardId)
       .is("archived_at", null)
@@ -106,7 +101,9 @@ export async function loadBoard(workspaceId: string, boardId: string): Promise<B
     palette: board.data.palette,
     version: board.data.version,
     itemCount: mapped.length,
-    imageIds: mapped.filter((i) => i.kind === "image").map((i) => i.id),
+    category: board.data.category,
+    coverItemId: board.data.cover_item_id,
+    previewItemId: board.data.cover_item_id ?? mapped.find((i) => i.kind === "image")?.id ?? null,
     items: mapped,
   };
 }
@@ -123,4 +120,15 @@ export async function loadVendorOptions(workspaceId: string): Promise<VendorOpti
     .limit(500);
   if (error) throw new Error("Could not load vendors");
   return data;
+}
+
+export async function loadBoardCategories(workspaceId: string): Promise<(string | null)[]> {
+  const supabase = await createUserClient();
+  const { data, error } = await supabase
+    .from("design_boards")
+    .select("category")
+    .eq("wedding_id", workspaceId)
+    .is("archived_at", null);
+  if (error) throw new Error("Could not load board categories");
+  return data.map((board) => board.category);
 }

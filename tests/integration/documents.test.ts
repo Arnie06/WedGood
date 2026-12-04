@@ -578,3 +578,46 @@ describe("audit", () => {
     expect(events.rows[2].safe_changes).toEqual({ fields: ["title", "kind"] });
   });
 });
+
+it("creates a quote and its document links atomically with a replay-safe request", async () => {
+  const w = await createWedding(owner);
+  const otherWedding = await createWedding(stranger);
+  const viewer = await addMember(w, "viewer", "quote-file-viewer");
+  const candidate = await owner.client.rpc("create_candidate", {
+    p_wedding: w,
+    p_kind: "venue",
+    p_category: "venue",
+    p_name: "Document venue",
+  });
+  expect(candidate.error).toBeNull();
+  const [a, b, foreign] = await Promise.all([
+    uploaded(owner, w, { kind: "proposal" }),
+    uploaded(owner, w, { kind: "proposal" }),
+    uploaded(stranger, otherWedding, { kind: "proposal" }),
+  ]);
+  const args = {
+    p_wedding: w,
+    p_candidate: candidate.data,
+    p_title: "PDF quote",
+    p_documents: [a.id, b.id],
+    p_idempotency_key: randomUUID(),
+  };
+  const rpc = (user: TestUser, documents = args.p_documents) =>
+    user.client.rpc("create_proposal_with_documents", { ...args, p_documents: documents });
+  expect((await rpc(viewer)).error?.code).toBe("42501");
+  expect((await rpc(owner, [a.id, foreign.id])).error?.code).toBe("42501");
+  expect((await owner.client.from("proposals").select("id").eq("wedding_id", w)).data).toEqual([]);
+  expect((await owner.client.from("document_links").select("id").eq("wedding_id", w)).data).toEqual(
+    [],
+  );
+
+  const first = await rpc(owner);
+  expect(first.error).toBeNull();
+  expect(await rpc(owner)).toMatchObject({ data: first.data, error: null });
+  expect((await rpc(owner, [a.id])).error?.code).toBe("23505");
+  const links = await owner.client
+    .from("document_links")
+    .select("document_id")
+    .eq("proposal_id", first.data);
+  expect(links.data?.map((row) => row.document_id).sort()).toEqual([a.id, b.id].sort());
+});

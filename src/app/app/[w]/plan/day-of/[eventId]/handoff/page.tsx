@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -60,11 +61,11 @@ export default async function HandoffPage({
 
   return (
     <div className="max-w-3xl space-y-6">
-      <header className="space-y-2">
+      <header className="workspace-page-summary space-y-2">
         <p className="text-label-lg text-ink-muted">
           Coordinator handoff · private to your workspace
         </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           {settings.name}: {event.name}
         </h1>
         <p className="text-body-md text-ink-muted">
@@ -148,7 +149,7 @@ export default async function HandoffPage({
                   {item.location && <p>Where: {item.location}</p>}
                   <p>In charge: {who.length > 0 ? who.join(" · ") : "Unassigned"}</p>
                   {item.contact && <p>Contact: {item.contact}</p>}
-                  {item.notes && <p className="whitespace-pre-line text-ink-muted">{item.notes}</p>}
+                  {item.notes && <RichNoteContent value={item.notes} className="text-ink-muted" />}
                 </li>
               );
             })}

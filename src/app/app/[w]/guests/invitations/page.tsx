@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { WorkspacePageHeading } from "@/components/shell/workspace-page-heading";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { type BadgeTone } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { resolveTab, SectionTabs, type SectionTab } from "@/components/ui/section-tabs";
 import { Card, CardTitle } from "@/components/ui/card";
+import { CollectionView } from "@/components/ui/collection-view";
 import { TrayButton } from "@/components/ui/tray";
+import { ViewToggle } from "@/components/ui/view-toggle";
+import type { ListView } from "@/domain/display/view";
 import { EVENT_KIND_LABELS, effectiveEventZone, formatEventDate } from "@/domain/events/event";
 import { invitationState, type InvitationState } from "@/domain/events/invitation";
 import { partyGroups, partyIsLive, type PartyGroup } from "@/domain/events/party";
@@ -16,8 +21,6 @@ import {
   EventForm,
   InvitationActions,
   InviteForm,
-  MealOptionForm,
-  MealToggle,
   OverrideForm,
 } from "@/features/events/event-forms";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
@@ -30,6 +33,7 @@ import { getMailProvider } from "@/server/mail/provider";
 import { loadRsvpForms } from "@/server/events/rsvp-forms";
 import { formBuilderEnabled, guestEmailEnabled, partyLinksEnabled } from "@/server/rsvp/flags";
 import { listTimeZones } from "@/domain/wedding/settings";
+import { pageView } from "@/server/display/view";
 
 export const metadata: Metadata = { title: "Events and invitations" };
 
@@ -61,8 +65,16 @@ const dayFmt = (iso: string) =>
     timeZone: "UTC",
   });
 
-export default async function InvitationsPage({ params }: { params: Promise<{ w: string }> }) {
+export default async function InvitationsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ w: string }>;
+  searchParams: Promise<{ tab?: string | string[]; layout?: string | string[] }>;
+}) {
   const { w } = await params;
+  const query = await searchParams;
+  const { tab: tabParam } = query;
   const access = await requireWorkspace(w);
   const wid = access.wedding.id;
   const base = `/app/${wid}`;
@@ -70,7 +82,7 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
   if (!hasCapability(access, "guests.manage")) {
     return (
       <div className="max-w-3xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Events and invitations
         </h1>
         <Card>
@@ -115,6 +127,14 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
     : [];
   const livePartyIds = new Set(data.parties.filter((p) => partyIsLive(p, now)).map((p) => p.id));
 
+  const tabs: SectionTab[] = [
+    ...data.events.map((event) => ({ id: `event-${event.id}`, label: event.name })),
+    ...(groups.length > 0 ? [{ id: "party-links", label: "All-event links" }] : []),
+  ];
+  const tab = resolveTab(tabParam, tabs);
+  const view = await pageView(wid, query, "list");
+  const layoutParam = Array.isArray(query.layout) ? query.layout[0] : query.layout;
+
   return (
     <div className="space-y-6">
       <WorkspacePageHeading
@@ -150,22 +170,27 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
           ? "Email sending is set up, but nothing is sent unless you approve it."
           : `${mail.captureOnly ? "Email is in test mode and reaches no one" : "Email sending isn't set up"}, so copy each link and share it yourself. “Shared” means you told us you shared it, not that it was delivered or read.`}
       </p>
-      {(data.events.length > 1 || groups.length > 0) && (
-        <nav aria-label="Jump to invitations" className="flex flex-wrap gap-x-4">
-          {data.events.map((event) => (
-            <a key={event.id} href={`#event-${event.id}`} className="tool-link">
-              {event.name}
-            </a>
-          ))}
-          {groups.length > 0 && (
-            <a href="#party-links" className="tool-link">
-              All-event links
-            </a>
-          )}
-        </nav>
+      {tabs.length > 1 && (
+        <SectionTabs
+          label="Events and invitation links"
+          basePath={`${base}/guests/invitations`}
+          tabs={tabs}
+          active={tab}
+          keep={{ layout: layoutParam }}
+        />
+      )}
+      {tabs.length > 0 && (
+        <div className="flex justify-end">
+          <ViewToggle
+            label="Invitations view"
+            path={`${base}/guests/invitations`}
+            query={query}
+            view={view}
+          />
+        </div>
       )}
 
-      {groups.length > 0 && (
+      {tab === "party-links" && groups.length > 0 && (
         <PartyLinksSection
           workspaceId={wid}
           groups={groups}
@@ -174,6 +199,9 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
             return data.events.find((e) => e.id === inv?.eventId)?.name ?? "Event";
           }}
           weddingZone={access.wedding.timezone}
+          view={view}
+          basePath={`${base}/guests/invitations`}
+          query={query}
         />
       )}
 
@@ -187,6 +215,7 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
       )}
 
       {data.events.map((event) => {
+        if (tab !== `event-${event.id}`) return null;
         const members = data.members.filter((m) => m.eventId === event.id && m.active);
         const counts = demand.byEvent.get(event.id);
         const meals = data.mealOptions.filter((m) => m.eventId === event.id);
@@ -288,27 +317,15 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
                   )}
                 />
               </TrayButton>
-              <TrayButton
-                label={`Meal choices (${activeMeals.length})`}
+              {/* Meals belong to the event; this invitation asks about whatever the event offers. */}
+              <ButtonLink
+                href={`${base}/plan/events/${event.id}/meals`}
                 variant="outline"
                 size="sm"
-                title="Meal choices"
-                description={event.name}
               >
-                {meals.length === 0 && (
-                  <p className="text-body-sm text-ink-muted">
-                    No meal choices yet. Guests won&apos;t be asked about a meal.
-                  </p>
-                )}
-                <ul className="space-y-2">
-                  {meals.map((m) => (
-                    <li key={m.id}>
-                      <MealToggle workspaceId={wid} option={m} />
-                    </li>
-                  ))}
-                </ul>
-                <MealOptionForm workspaceId={wid} eventId={event.id} />
-              </TrayButton>
+                {`Meal choices (${activeMeals.length})`}
+                <span className="sr-only"> for {event.name}</span>
+              </ButtonLink>
               {form && (
                 <TrayButton
                   label={`Guest questions (${form.published?.definition.questions.length ?? 0})`}
@@ -364,35 +381,35 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
               {invitations.length === 0 ? (
                 <p className="text-body-md text-ink-muted">No invitations for this event yet.</p>
               ) : (
-                <ul className="record-list">
-                  {invitations.map((inv) => {
+                (() => {
+                  const parts = invitations.map((inv) => {
                     const state = invitationState(inv, now);
                     const invMembers = data.members.filter((m) => m.invitationId === inv.id);
                     const sends = submissions.get(inv.id) ?? [];
-                    return (
-                      <li key={inv.id} className="space-y-2 px-4 py-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-semibold">{inv.label}</p>
-                          <div className="flex flex-wrap gap-2">
-                            {state !== "revoked" && (
-                              <Badge
-                                tone={
-                                  inv.deliveryStatus === "shared_manually" ? "confirmed" : "neutral"
-                                }
-                              >
-                                {inv.deliveryStatus === "shared_manually"
-                                  ? `Shared by you ${dayFmt(inv.deliveryMarkedAt ?? inv.expiresAt)}`
-                                  : "Not shared yet"}
-                              </Badge>
-                            )}
-                            <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>
-                          </div>
-                        </div>
-                        {inv.partyId && livePartyIds.has(inv.partyId) && state !== "revoked" && (
+                    return {
+                      inv,
+                      attending: invMembers.filter((m) => m.active && m.status === "accepted")
+                        .length,
+                      status: [
+                        ...(state !== "revoked"
+                          ? [
+                              inv.deliveryStatus === "shared_manually"
+                                ? {
+                                    tone: "confirmed" as const,
+                                    label: `Shared by you ${dayFmt(inv.deliveryMarkedAt ?? inv.expiresAt)}`,
+                                  }
+                                : { tone: "neutral" as const, label: "Not shared yet" },
+                            ]
+                          : []),
+                        { tone: STATE_TONE[state], label: STATE_LABEL[state] },
+                      ],
+                      also:
+                        inv.partyId && livePartyIds.has(inv.partyId) && state !== "revoked" ? (
                           <p className="text-body-sm text-ink-muted">
                             Also answered through the link for all events.
                           </p>
-                        )}
+                        ) : null,
+                      meta: (
                         <p className="text-body-sm text-ink-muted">
                           Link works until{" "}
                           <ZonedDate iso={inv.expiresAt} timeZone={eventZone} month="short" />
@@ -406,6 +423,8 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
                             ? ` · plus-ones ${inv.plusOnesUsed} of ${inv.plusOneQuota} used`
                             : ""}
                         </p>
+                      ),
+                      guests: (
                         <ul className="space-y-1">
                           {invMembers.map((m) => {
                             const guest = guestById.get(m.guestId);
@@ -419,98 +438,161 @@ export default async function InvitationsPage({ params }: { params: Promise<{ w:
                             );
                           })}
                         </ul>
-                        {sends.length > 0 && (
-                          <TrayButton
-                            triggerStyle="link"
-                            label={sentLabel(sends.length)}
-                            ariaLabel={`${sentLabel(sends.length)} by the guest for ${inv.label}`}
-                            title="What the guest sent"
-                            description={inv.label}
-                          >
-                            <p className="text-body-sm text-ink-muted">
-                              One line for each time the guest pressed Send and something changed.
-                              Sends that changed nothing are not listed. Names, answers and notes
-                              are not kept here; the fingerprint only shows whether two sends were
-                              the same.
-                            </p>
-                            <ol className="mt-3 space-y-3">
-                              {sends.map((x) => (
-                                <li key={x.id} className="space-y-1 text-body-md">
-                                  <p className="font-semibold">
-                                    <ZonedDate
-                                      iso={x.submittedAt}
-                                      timeZone={eventZone}
-                                      month="short"
-                                    />
-                                    {x.partyId ? " · through the link for all events" : ""}
-                                  </p>
-                                  <p className="text-body-sm text-ink-muted">
-                                    {x.acceptedCount} accepted · {x.declinedCount} declined
-                                    {x.plusOneAdded ? " · plus-one added" : ""}
-                                    {x.plusOnesRemoved > 0
-                                      ? ` · ${x.plusOnesRemoved} ${x.plusOnesRemoved === 1 ? "plus-one" : "plus-ones"} removed`
-                                      : ""}
-                                    {x.detailsCount > 0
-                                      ? ` · notes saved for ${x.detailsCount} ${x.detailsCount === 1 ? "person" : "people"}`
-                                      : ""}
-                                    {x.answersCount > 0
-                                      ? ` · answered your questions for ${x.answersCount} ${x.answersCount === 1 ? "person" : "people"}`
-                                      : ""}
-                                  </p>
-                                  <p className="text-body-sm text-ink-muted">
-                                    {x.customForm
-                                      ? `Your questions, version ${x.formVersion}`
-                                      : "Standard form"}{" "}
-                                    · workspace revision {x.acceptedRevision} · fingerprint{" "}
-                                    <span className="font-mono">{x.payloadHash.slice(0, 10)}</span>
-                                  </p>
-                                </li>
-                              ))}
-                            </ol>
-                          </TrayButton>
-                        )}
-                        {state !== "revoked" && (
-                          <>
+                      ),
+                      actions: (
+                        <>
+                          {sends.length > 0 && (
                             <TrayButton
                               triggerStyle="link"
-                              label="Change an answer"
-                              ariaLabel={`Change an answer for ${inv.label}`}
-                              title="Change an answer"
+                              label={sentLabel(sends.length)}
+                              ariaLabel={`${sentLabel(sends.length)} by the guest for ${inv.label}`}
+                              title="What the guest sent"
                               description={inv.label}
                             >
-                              <div className="space-y-4">
-                                {invMembers
-                                  .filter((m) => m.active)
-                                  .map((m) => (
-                                    <OverrideForm
-                                      key={`${m.id}-${m.status}-${m.mealOptionId ?? ""}`}
-                                      workspaceId={wid}
-                                      member={{
-                                        id: m.id,
-                                        name: guestById.get(m.guestId)?.fullName ?? "guest",
-                                        status: m.status,
-                                        mealOptionId: m.mealOptionId,
-                                      }}
-                                      meals={activeMeals}
-                                    />
-                                  ))}
-                              </div>
+                              <p className="text-body-sm text-ink-muted">
+                                One line for each time the guest pressed Send and something changed.
+                                Sends that changed nothing are not listed. Names, answers and notes
+                                are not kept here; the fingerprint only shows whether two sends were
+                                the same.
+                              </p>
+                              <ol className="mt-3 space-y-3">
+                                {sends.map((x) => (
+                                  <li key={x.id} className="space-y-1 text-body-md">
+                                    <p className="font-semibold">
+                                      <ZonedDate
+                                        iso={x.submittedAt}
+                                        timeZone={eventZone}
+                                        month="short"
+                                      />
+                                      {x.partyId ? " · through the link for all events" : ""}
+                                    </p>
+                                    <p className="text-body-sm text-ink-muted">
+                                      {x.acceptedCount} accepted · {x.declinedCount} declined
+                                      {x.plusOneAdded ? " · plus-one added" : ""}
+                                      {x.plusOnesRemoved > 0
+                                        ? ` · ${x.plusOnesRemoved} ${x.plusOnesRemoved === 1 ? "plus-one" : "plus-ones"} removed`
+                                        : ""}
+                                      {x.detailsCount > 0
+                                        ? ` · notes saved for ${x.detailsCount} ${x.detailsCount === 1 ? "person" : "people"}`
+                                        : ""}
+                                      {x.answersCount > 0
+                                        ? ` · answered your questions for ${x.answersCount} ${x.answersCount === 1 ? "person" : "people"}`
+                                        : ""}
+                                    </p>
+                                    <p className="text-body-sm text-ink-muted">
+                                      {x.customForm
+                                        ? `Your questions, version ${x.formVersion}`
+                                        : "Standard form"}{" "}
+                                      · workspace revision {x.acceptedRevision} · fingerprint{" "}
+                                      <span className="font-mono">
+                                        {x.payloadHash.slice(0, 10)}
+                                      </span>
+                                    </p>
+                                  </li>
+                                ))}
+                              </ol>
                             </TrayButton>
-                            <InvitationActions
-                              workspaceId={wid}
-                              invitation={{
-                                id: inv.id,
-                                version: inv.version,
-                                label: inv.label,
-                                shared: inv.deliveryStatus === "shared_manually",
-                              }}
-                            />
-                          </>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                          )}
+                          {state !== "revoked" && (
+                            <>
+                              <TrayButton
+                                triggerStyle="link"
+                                label="Change an answer"
+                                ariaLabel={`Change an answer for ${inv.label}`}
+                                title="Change an answer"
+                                description={inv.label}
+                              >
+                                <div className="space-y-4">
+                                  {invMembers
+                                    .filter((m) => m.active)
+                                    .map((m) => (
+                                      <OverrideForm
+                                        key={`${m.id}-${m.status}-${m.mealOptionId ?? ""}`}
+                                        workspaceId={wid}
+                                        member={{
+                                          id: m.id,
+                                          name: guestById.get(m.guestId)?.fullName ?? "guest",
+                                          status: m.status,
+                                          mealOptionId: m.mealOptionId,
+                                        }}
+                                        meals={activeMeals}
+                                      />
+                                    ))}
+                                </div>
+                              </TrayButton>
+                              <InvitationActions
+                                workspaceId={wid}
+                                invitation={{
+                                  id: inv.id,
+                                  version: inv.version,
+                                  label: inv.label,
+                                  shared: inv.deliveryStatus === "shared_manually",
+                                }}
+                              />
+                            </>
+                          )}
+                        </>
+                      ),
+                    };
+                  });
+                  return (
+                    <CollectionView
+                      view={view}
+                      label={`Invitations for ${event.name}`}
+                      titleLabel="Invitation"
+                      titleStyle="sans"
+                      headingLevel={4}
+                      testId="invitation-collection"
+                      sorting={{ path: `${base}/guests/invitations`, query }}
+                      columns={[
+                        { key: "guests", label: "Guests and answers", wrap: true, sortable: false },
+                        { key: "attending", label: "Attending", numeric: true },
+                        { key: "expires", label: "Link works until" },
+                        { key: "deadline", label: "Reply by" },
+                        { key: "plusOnes", label: "Plus-ones" },
+                      ]}
+                      items={parts.map((p) => ({
+                        key: p.inv.id,
+                        id: `invitation-${p.inv.id}`,
+                        title: p.inv.label,
+                        status: p.status,
+                        details: p.also,
+                        fields: [
+                          // The list keeps the dates on one line; the table splits them.
+                          { key: "meta", value: p.meta },
+                          { key: "guests", value: p.guests, labelled: false },
+                          { key: "attending", value: p.attending, tableOnly: true },
+                          {
+                            key: "expires",
+                            sort: p.inv.expiresAt,
+                            tableOnly: true,
+                            value: (
+                              <ZonedDate iso={p.inv.expiresAt} timeZone={eventZone} month="short" />
+                            ),
+                          },
+                          {
+                            key: "deadline",
+                            sort: p.inv.deadline,
+                            tableOnly: true,
+                            value: p.inv.deadline ? (
+                              <ZonedDate iso={p.inv.deadline} timeZone={eventZone} month="short" />
+                            ) : null,
+                          },
+                          {
+                            key: "plusOnes",
+                            tableOnly: true,
+                            sort: p.inv.plusOneQuota > 0 ? p.inv.plusOnesUsed : null,
+                            value:
+                              p.inv.plusOneQuota > 0
+                                ? `${p.inv.plusOnesUsed} of ${p.inv.plusOneQuota} used`
+                                : null,
+                          },
+                        ],
+                        actions: p.actions,
+                      }))}
+                    />
+                  );
+                })()
               )}
             </div>
           </section>
@@ -533,12 +615,61 @@ function PartyLinksSection({
   groups,
   eventName,
   weddingZone,
+  view,
+  basePath,
+  query,
 }: {
   workspaceId: string;
   groups: PartyGroup[];
   eventName: (invitationId: string) => string;
   weddingZone: string;
+  view: ListView;
+  basePath: string;
+  query: Readonly<Record<string, string | string[] | undefined>>;
 }) {
+  const parts = groups.map((g) => {
+    const covered = g.party
+      ? g.invitationIds.filter((id) => !g.notInLink.includes(id))
+      : g.invitationIds;
+    return {
+      g,
+      status: [
+        g.party
+          ? { tone: "confirmed" as const, label: "Link made" }
+          : { tone: "neutral" as const, label: "No link yet" },
+      ],
+      covers: `${g.party ? "Covers " : "Would cover "}${covered.map(eventName).join(", ")}`,
+      notes: (
+        <>
+          {g.party && (
+            <p className="text-body-sm text-ink-muted">
+              Link works until{" "}
+              <ZonedDate iso={g.party.expiresAt} timeZone={weddingZone} month="short" />. Each event
+              keeps its own reply-by date.
+            </p>
+          )}
+          {g.notInLink.length > 0 && (
+            <p className="text-body-sm text-ink-muted">
+              Not in this link: {g.notInLink.map(eventName).join(", ")}. To include it, revoke this
+              link and make a new one.
+            </p>
+          )}
+          {g.blocked && g.blocked !== "has_link" && (
+            <p className="text-body-sm text-ink-muted">{BLOCKED[g.blocked]}</p>
+          )}
+        </>
+      ),
+      controls: (
+        <PartyLinkControls
+          workspaceId={workspaceId}
+          label={g.label}
+          invitationIds={g.invitationIds}
+          canCreate={g.blocked === null}
+          party={g.party ? { id: g.party.id, version: g.party.version } : null}
+        />
+      ),
+    };
+  });
   return (
     <section aria-labelledby="party-links" className="space-y-3">
       <h2 id="party-links" className="scroll-mt-24 font-serif text-headline-sm">
@@ -548,50 +679,28 @@ function PartyLinksSection({
         A household invited to more than one event can answer them all from one link. Their link for
         each event keeps working, and both show the same answers.
       </p>
-      <ul className="record-list">
-        {groups.map((g) => {
-          const covered = g.party
-            ? g.invitationIds.filter((id) => !g.notInLink.includes(id))
-            : g.invitationIds;
-          return (
-            <li key={g.key} className="space-y-2 px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">{g.label}</p>
-                <Badge tone={g.party ? "confirmed" : "neutral"}>
-                  {g.party ? "Link made" : "No link yet"}
-                </Badge>
-              </div>
-              <p className="text-body-md">
-                {g.party ? "Covers " : "Would cover "}
-                {covered.map(eventName).join(", ")}
-              </p>
-              {g.party && (
-                <p className="text-body-sm text-ink-muted">
-                  Link works until{" "}
-                  <ZonedDate iso={g.party.expiresAt} timeZone={weddingZone} month="short" />. Each
-                  event keeps its own reply-by date.
-                </p>
-              )}
-              {g.notInLink.length > 0 && (
-                <p className="text-body-sm text-ink-muted">
-                  Not in this link: {g.notInLink.map(eventName).join(", ")}. To include it, revoke
-                  this link and make a new one.
-                </p>
-              )}
-              {g.blocked && g.blocked !== "has_link" && (
-                <p className="text-body-sm text-ink-muted">{BLOCKED[g.blocked]}</p>
-              )}
-              <PartyLinkControls
-                workspaceId={workspaceId}
-                label={g.label}
-                invitationIds={g.invitationIds}
-                canCreate={g.blocked === null}
-                party={g.party ? { id: g.party.id, version: g.party.version } : null}
-              />
-            </li>
-          );
-        })}
-      </ul>
+      <CollectionView
+        view={view}
+        label="Links for all events"
+        titleLabel="Household"
+        titleStyle="sans"
+        headingLevel={3}
+        testId="party-link-collection"
+        columns={[
+          { key: "covers", label: "Events" },
+          { key: "notes", label: "Notes" },
+        ]}
+        items={parts.map((p) => ({
+          key: p.g.key,
+          title: p.g.label,
+          status: p.status,
+          fields: [
+            { key: "covers", value: p.covers, labelled: false },
+            { key: "notes", value: p.notes, labelled: false },
+          ],
+          actions: p.controls,
+        }))}
+      />
     </section>
   );
 }

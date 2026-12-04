@@ -1,7 +1,7 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import type { Database } from "@/server/db/database.types";
+import type { AppDatabase } from "@/server/db/app-database";
 import { requireSupabaseConfig } from "./config";
 
 /**
@@ -13,7 +13,7 @@ export async function createUserClient() {
   // never prerender a signed-out snapshot (and succeed without Supabase configured).
   const store = await cookies();
   const { url, publishableKey } = requireSupabaseConfig();
-  return createServerClient<Database>(url, publishableKey, {
+  return createServerClient<AppDatabase>(url, publishableKey, {
     cookies: {
       getAll: () => store.getAll(),
       setAll(list) {

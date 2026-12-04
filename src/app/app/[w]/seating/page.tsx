@@ -1,122 +1,292 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { WorkspacePageHeading } from "@/components/shell/workspace-page-heading";
+import { Armchair, CalendarDays } from "lucide-react";
+import { type BadgeTone } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
-import { formatDateOnly, parseDateOnly } from "@/domain/dates/date-only";
-import { EVENT_KIND_LABELS } from "@/domain/events/event";
-import { EventForm } from "@/features/events/event-forms";
+import { CollectionView, DateTile, type CollectionItem } from "@/components/ui/collection-view";
+import { ViewToggle } from "@/components/ui/view-toggle";
+import { todayInZone, type DateOnly } from "@/domain/dates/date-only";
+import type { ListView } from "@/domain/display/view";
+import { eventCountdown } from "@/domain/events/countdown";
+import { formatEventDate, formatEventDateShort } from "@/domain/events/event";
+import { buildSeatingPlan, snapshotState } from "@/domain/seating/plan";
+import { seatingProgress } from "@/domain/seating/progress";
+import { EventSummaryCard } from "@/features/events/event-summary-card";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
-import { loadEventData } from "@/server/events/queries";
-import { listTimeZones } from "@/domain/wedding/settings";
+import { loadSeating, loadSeatingLayouts } from "@/server/seating/queries";
+import { loadEventLabels } from "@/server/timeline/queries";
+import { pageView } from "@/server/display/view";
+
+const COLUMNS = [
+  { key: "date", label: "Date" },
+  { key: "seated", label: "Seated", numeric: true },
+  { key: "attending", label: "Attending", numeric: true },
+  { key: "toSeat", label: "To seat", numeric: true },
+  { key: "tables", label: "Tables", numeric: true },
+];
+
+type Counts = { seated: number; attending: number; toSeat: number; tables: number };
+
+type EventLabel = { id: string; name: string; localDate: string | null };
+
+/** One event as a table row, list row or card outside the usual card grid. */
+function seatingItem(
+  event: EventLabel,
+  today: DateOnly,
+  status: { tone: BadgeTone; label: string },
+  primary: { href: string; label: string },
+  eventPath: string,
+  progress: string | null,
+  counts: Counts | null,
+): CollectionItem {
+  return {
+    key: event.id,
+    title: event.name,
+    href: primary.href,
+    visual: <DateTile localDate={event.localDate} />,
+    status: [status],
+    fields: [
+      {
+        key: "date",
+        icon: CalendarDays,
+        sort: event.localDate,
+        tableValue: formatEventDateShort(event.localDate) ?? "To be decided",
+        value: [
+          formatEventDate(event.localDate) ?? "Date to be decided",
+          eventCountdown(event.localDate, today),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      },
+      {
+        key: "progress",
+        icon: Armchair,
+        value: progress,
+        testId: progress ? "seating-progress" : undefined,
+      },
+      { key: "seated", value: counts?.seated ?? null, tableOnly: true },
+      { key: "attending", value: counts?.attending ?? null, tableOnly: true },
+      { key: "toSeat", value: counts?.toSeat ?? null, tableOnly: true },
+      { key: "tables", value: counts?.tables ?? null, tableOnly: true },
+    ],
+    tableActions: (
+      <ButtonLink href={primary.href} variant="quiet" size="sm">
+        {primary.label}
+        <span className="sr-only"> for {event.name}</span>
+      </ButtonLink>
+    ),
+    actions: (
+      <>
+        <ButtonLink href={primary.href} variant="quiet" size="sm">
+          {primary.label}
+          <span className="sr-only"> for {event.name}</span>
+        </ButtonLink>
+        <ButtonLink href={eventPath} variant="quiet" size="sm">
+          Event page<span className="sr-only"> for {event.name}</span>
+        </ButtonLink>
+      </>
+    ),
+  };
+}
 
 export const metadata: Metadata = { title: "Seating" };
 
-const link = "font-semibold text-action-emphasis underline underline-offset-4";
-
-export default async function SeatingIndexPage({ params }: { params: Promise<{ w: string }> }) {
-  const { w } = await params;
-  const access = await requireWorkspace(w);
+/**
+ * Every event's seating chart and how far along it is. Counts come from the same plan builder as
+ * the chart itself, so the card and the chart never disagree. Events without a chart are listed
+ * after, each with a way to start one.
+ */
+export default async function SeatingIndexPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ w: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const access = await requireWorkspace((await params).w);
+  const query = await searchParams;
   const wid = access.wedding.id;
   const base = `/app/${wid}`;
-  const heading = <h1 className="font-serif text-headline-mobile md:text-headline-lg">Seating</h1>;
-
   if (!hasCapability(access, "seating.manage")) {
     return (
       <div className="max-w-3xl space-y-4">
-        {heading}
+        <WorkspacePageHeading title="Seating" />
         <Card>
           <p className="text-body-md">
-            Seating shows guest names and answers, so it is limited to the workspace owner and
-            partner, and to planners they have given seating access.
+            Seating shows guest names and answers. The owner and partner can open it, along with
+            planners they have given seating access.
           </p>
         </Card>
       </div>
     );
   }
 
-  const data = await loadEventData(wid);
+  const [events, layouts] = await Promise.all([loadEventLabels(wid), loadSeatingLayouts(wid)]);
+  const started = events.filter((event) => layouts.has(event.id));
+  const notStarted = events.filter((event) => !layouts.has(event.id));
+  // A wedding has a handful of events; one plan read each keeps the counts exactly the chart's.
+  const charts = await Promise.all(
+    started.map(async (event) => {
+      const data = await loadSeating(wid, event.id, { details: false });
+      if (!data?.layout) return null;
+      const plan = buildSeatingPlan({
+        guests: data.guests,
+        members: data.members,
+        tables: data.tables,
+        assignments: data.assignments,
+        meals: data.meals,
+        allowTentative: data.layout.allowTentative,
+      });
+      const progress = seatingProgress({
+        state: snapshotState(data.layout),
+        totals: plan.totals,
+        tableCount: data.tables.length,
+      });
+      const counts: Counts = {
+        seated: plan.totals.confirmedSeated,
+        attending: plan.totals.accepted,
+        toSeat: plan.totals.unassignedAccepted,
+        tables: data.tables.length,
+      };
+      return { event, progress, counts };
+    }),
+  );
+  const today = todayInZone(access.wedding.timezone);
+  const view: ListView = await pageView(wid, query, "grid");
+  const chartItems = charts.flatMap((chart) =>
+    chart
+      ? [
+          seatingItem(
+            chart.event,
+            today,
+            { tone: chart.progress.tone, label: chart.progress.label },
+            {
+              href: `${base}/plan/events/${chart.event.id}/seating`,
+              label: "Open the seating plan",
+            },
+            `${base}/plan/events/${chart.event.id}`,
+            chart.progress.summary,
+            chart.counts,
+          ),
+        ]
+      : [],
+  );
+  const startItems = notStarted.map((event) =>
+    seatingItem(
+      event,
+      today,
+      { tone: "neutral", label: "Not started" },
+      { href: `${base}/plan/events/${event.id}/seating`, label: "Start a seating chart" },
+      `${base}/plan/events/${event.id}`,
+      null,
+      null,
+    ),
+  );
+
   return (
-    <div className="space-y-6">
-      <header className="space-y-2">
-        {heading}
-        <p className="text-body-lg text-ink-muted">
-          Choose an event to seat. Only guests who are attending that event can be seated.
-        </p>
-      </header>
-      {data.events.length === 0 && (
-        <Card className="space-y-4">
-          <div className="space-y-1">
-            <CardTitle>Create your first event</CardTitle>
-            <p className="text-body-md text-ink-muted">
-              Seating is planned one event at a time, such as your reception. You can add the date
-              and capacity later.
-            </p>
-          </div>
-          <EventForm
-            workspaceId={wid}
-            initial={{
-              name: "Reception",
-              kind: "reception",
-              localDate: "",
-              targetAttendance: "",
-              capacity: "",
-            }}
-            submitLabel="Create event"
-            weddingZone={access.wedding.timezone}
-            timeZones={listTimeZones()}
-          />
-          <Link
-            href={`${base}/guests/invitations`}
-            className={`${link} inline-flex min-h-11 items-center`}
-          >
-            Or manage events and invitations
-          </Link>
-        </Card>
+    <div className={view === "table" ? "space-y-6" : "max-w-5xl space-y-6"}>
+      <WorkspacePageHeading
+        title="Seating"
+        description="Every event’s seating chart and who still needs a seat."
+        actions={
+          <ButtonLink href={`${base}/plan/events`} variant="outline" size="sm">
+            View events
+          </ButtonLink>
+        }
+      />
+      {events.length > 0 && (
+        <div className="flex justify-end">
+          <ViewToggle label="Seating view" path={`${base}/seating`} query={query} view={view} />
+        </div>
       )}
-      {data.events.length > 0 && (
-        <ul className="record-list">
-          {data.events.map((event) => {
-            const members = data.members.filter((m) => m.eventId === event.id && m.active);
-            const attending = members.filter((m) => m.status === "accepted").length;
+      {view === "table" && events.length > 0 ? (
+        // One sortable run: events without a chart are rows too, marked "Not started".
+        <CollectionView
+          view="table"
+          label="Seating charts"
+          titleLabel="Event"
+          testId="seating-index"
+          sorting={{ path: `${base}/seating`, query }}
+          columns={COLUMNS}
+          items={[...chartItems, ...startItems]}
+        />
+      ) : started.length === 0 ? (
+        <Card className="space-y-2">
+          <CardTitle>No seating charts yet</CardTitle>
+          <p className="text-body-md text-ink-muted">
+            {events.length === 0
+              ? "Add an event, such as the reception, then start its seating chart."
+              : "Start a chart for any event below."}
+          </p>
+        </Card>
+      ) : view !== "grid" ? (
+        <CollectionView
+          view={view}
+          label="Seating charts"
+          titleLabel="Event"
+          testId="seating-index"
+          columns={COLUMNS}
+          items={chartItems}
+        />
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2" data-testid="seating-index">
+          {charts.map((chart) => {
+            if (!chart) return null;
+            const { event, progress } = chart;
+            const eventPath = `${base}/plan/events/${event.id}`;
             return (
-              <li
+              <EventSummaryCard
                 key={event.id}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-x-5 px-4 py-3"
+                name={event.name}
+                localDate={event.localDate}
+                today={today}
+                status={{ tone: progress.tone, label: progress.label }}
+                primary={{ href: `${eventPath}/seating`, label: "Open the seating plan" }}
+                links={[{ href: eventPath, label: "Event page" }]}
               >
-                <div className="min-w-0">
-                  <h2 className="text-body-md font-semibold wrap-anywhere">{event.name}</h2>
-                  <p className="text-body-sm text-ink-muted">
-                    {[
-                      // Don't repeat the kind when the event is simply named after it.
-                      EVENT_KIND_LABELS[event.kind].toLowerCase() === event.name.toLowerCase()
-                        ? null
-                        : EVENT_KIND_LABELS[event.kind],
-                      event.localDate
-                        ? formatDateOnly(parseDateOnly(event.localDate))
-                        : "Date not set",
-                      `${attending} attending`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <p className="flex flex-wrap gap-x-6">
-                  <Link
-                    href={`${base}/seating/${event.id}`}
-                    className={`${link} inline-flex min-h-11 items-center`}
-                  >
-                    Open the seating plan<span className="sr-only"> for {event.name}</span>
-                  </Link>
-                  <Link
-                    href={`${base}/plan/events/${event.id}`}
-                    className={`${link} inline-flex min-h-11 items-center`}
-                  >
-                    Event page<span className="sr-only"> for {event.name}</span>
-                  </Link>
+                <p className="text-body-md" data-testid="seating-progress">
+                  {progress.summary}
                 </p>
-              </li>
+              </EventSummaryCard>
             );
           })}
         </ul>
+      )}
+      {notStarted.length > 0 && view !== "table" && (
+        <section aria-labelledby="no-seating-heading" className="space-y-3">
+          <h2 id="no-seating-heading" className="text-label-lg font-semibold">
+            Events without a seating chart
+          </h2>
+          {view !== "grid" ? (
+            <CollectionView
+              view={view}
+              label="Events without a seating chart"
+              titleLabel="Event"
+              headingLevel={3}
+              testId="events-without-seating"
+              columns={COLUMNS}
+              items={startItems}
+            />
+          ) : (
+            <ul className="grid gap-4 md:grid-cols-2" data-testid="events-without-seating">
+              {notStarted.map((event) => (
+                <EventSummaryCard
+                  key={event.id}
+                  name={event.name}
+                  localDate={event.localDate}
+                  today={today}
+                  status={{ tone: "neutral", label: "Not started" }}
+                  primary={{
+                    href: `${base}/plan/events/${event.id}/seating`,
+                    label: "Start a seating chart",
+                  }}
+                  links={[{ href: `${base}/plan/events/${event.id}`, label: "Event page" }]}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </div>
   );

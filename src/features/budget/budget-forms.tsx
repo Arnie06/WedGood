@@ -1,11 +1,11 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { useTrayActionState, useTrayClose } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import {
   BUDGET_COST_MODES,
@@ -329,10 +329,9 @@ export function ItemForm({
           error={errors.minQty}
         />
       )}
-      <TextAreaField
+      <RichNoteField
         label="Notes"
         name="notes"
-        rows={2}
         maxLength={1000}
         defaultValue={v("notes")}
         error={errors.notes}

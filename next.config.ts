@@ -18,6 +18,15 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Document uploads (R1-08) are capped at 10 MB; allow a little for form encoding.
   experimental: { serverActions: { bodySizeLimit: "11mb" } },
+  async redirects() {
+    return [
+      {
+        source: "/app/:w/seating/:eventId/:rest*",
+        destination: "/app/:w/plan/events/:eventId/seating/:rest*",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

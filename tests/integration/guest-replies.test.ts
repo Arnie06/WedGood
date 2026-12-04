@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { matchesReply, replyTotals } from "@/domain/guests/replies";
 import type { Database } from "@/server/db/database.types";
-import { readGuestReplies } from "@/server/guests/replies-read";
+import { readGuestEventAnswers, readGuestReplies } from "@/server/guests/replies-read";
 import { adminClient, createUser, createWedding, withSuperuser, type TestUser } from "./helpers";
 
 // UX-01: the guest list's per-event filters must return exactly the guests event_demand counts.
@@ -256,5 +256,26 @@ describe("guest list replies (UX-01)", () => {
     const mine = await readGuestReplies(typed(owner), w, event);
     const theirs = await readGuestReplies(typed(editor), w, event);
     expect(Object.fromEntries(theirs.byGuest)).toEqual(Object.fromEntries(mine.byGuest));
+  });
+
+  it("answers across all events agree with the per-event replies and hide from outsiders", async () => {
+    const perEvent = await readGuestReplies(typed(owner), w, event);
+    const all = await readGuestEventAnswers(typed(owner), w);
+    expect(all.size).toBe(perEvent.byGuest.size);
+    for (const [guestId, reply] of perEvent.byGuest) {
+      expect(all.get(guestId)).toEqual([
+        { eventId: event, answer: reply.answer, isPlusOne: reply.isPlusOne },
+      ]);
+    }
+    const viewer = await createUser("replies-all-viewer");
+    await withSuperuser((db) =>
+      db.query(
+        "insert into public.memberships (wedding_id, user_id, role) values ($1,$2,'viewer')",
+        [w, viewer.id],
+      ),
+    );
+    for (const u of [viewer, await createUser("replies-all-out")]) {
+      expect((await readGuestEventAnswers(typed(u), w)).size).toBe(0);
+    }
   });
 });

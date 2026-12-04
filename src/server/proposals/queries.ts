@@ -154,3 +154,22 @@ export async function loadComparableProposals(workspaceId: string): Promise<Prop
   if (error) throw new Error("Could not load your quotes");
   return (data as unknown as Row[]).map(map);
 }
+
+export async function loadQuoteSummaries(workspaceId: string) {
+  const supabase = await createUserClient();
+  const { data, error } = await supabase
+    .from("proposals")
+    .select("id, title, candidate_id, currency, status, archived_at")
+    .eq("wedding_id", workspaceId)
+    .order("created_at")
+    .order("id")
+    .limit(1000);
+  if (error) throw new Error("Could not load saved quote summaries");
+  return data.map((row) => ({
+    id: row.id,
+    title: row.title,
+    candidateId: row.candidate_id,
+    currency: row.currency,
+    available: !row.archived_at && row.status === "open",
+  }));
+}

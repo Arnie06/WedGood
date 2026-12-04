@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS } from "@/domain/permissions";
 import { signOut } from "@/server/auth/actions";
-import { QuickAdd, type QuickAddItem } from "@/components/shell/quick-add";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
-import { readDensity } from "@/server/display/density";
+import { QuickTaskButton } from "@/features/plan/quick-task-button";
+import { workspaceNavigation } from "@/server/workspace/navigation";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -24,41 +24,31 @@ export default async function WorkspaceLayout({
   // Guards every page beneath this layout; pages and actions re-check on their own.
   const access = await requireWorkspace(w);
   const base = `/app/${access.wedding.id}`;
-  const density = await readDensity(access.wedding.id, access.membership.role);
-  const quickAdd: QuickAddItem[] = [
-    ...(hasCapability(access, "plan.edit")
-      ? [{ label: "Add a task", href: `${base}/plan?add=1` }]
-      : []),
-    ...(hasCapability(access, "guests.manage")
-      ? [{ label: "Add a guest", href: `${base}/guests?add=1` }]
-      : []),
-    ...(hasCapability(access, "vendors.manage")
-      ? [
-          { label: "Save a venue", href: `${base}/discover?addVenue=1` },
-          { label: "Save a vendor", href: `${base}/discover?addVendor=1` },
-        ]
-      : []),
-  ];
   return (
-    <WorkspaceShell
-      basePath={`/app/${access.wedding.id}`}
-      workspaceName={access.wedding.name}
-      density={density}
-      headerAction={<QuickAdd items={quickAdd} />}
-      badge={<Badge tone="neutral">{ROLE_LABELS[access.membership.role]}</Badge>}
-      sidebarFooter={
-        <form action={signOut} className="space-y-2">
-          <p className="truncate text-body-sm text-ink-muted">{access.user.email}</p>
-          <Button type="submit" variant="outline" size="sm" className="w-full">
-            Sign out
-          </Button>
-        </form>
-      }
-    >
-      <ToastProvider>
+    // Outside the shell so the floating quick add (a toast user) sits inside it too.
+    <ToastProvider>
+      <WorkspaceShell
+        basePath={base}
+        workspaceName={access.wedding.name}
+        navItems={workspaceNavigation(access)}
+        badge={<Badge tone="neutral">{ROLE_LABELS[access.membership.role]}</Badge>}
+        floatingAction={
+          hasCapability(access, "plan.edit") ? (
+            <QuickTaskButton workspaceId={access.wedding.id} />
+          ) : undefined
+        }
+        sidebarFooter={
+          <form action={signOut} className="space-y-2">
+            <p className="truncate text-body-sm text-ink-muted">{access.user.email}</p>
+            <Button type="submit" variant="outline" size="sm" className="w-full">
+              Sign out
+            </Button>
+          </form>
+        }
+      >
         <FormErrorFocus />
         {children}
-      </ToastProvider>
-    </WorkspaceShell>
+      </WorkspaceShell>
+    </ToastProvider>
   );
 }

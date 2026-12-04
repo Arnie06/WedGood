@@ -190,7 +190,7 @@ export function setPartyStay(facts: PartyRsvpFacts, draft: PartyDraft, value: st
 }
 
 export type PartyStepProblem = {
-  field: "attendance" | "plusOneName" | "questions";
+  field: "attendance" | "plusOneName" | "details" | "questions";
   message: string;
   invitationId: string | null;
   /** For "questions": the input to focus, as `${personId}:${questionKey}` within the event. */
@@ -214,7 +214,7 @@ export function partyValidateStep(
           invitationId: null,
         };
   }
-  if (step === "plusOne" || step === "questions") {
+  if (step === "plusOne" || step === "questions" || step === "details") {
     for (const e of eventsForStep(facts, draft, step)) {
       const found = validateStep(e, draftOf(draft, e), step);
       if (found) {

@@ -1,4 +1,5 @@
 import "server-only";
+import { LINK_COLUMN, linkFromColumns, type TaskLink } from "@/domain/tasks/links";
 import type { DateKind } from "@/domain/tasks/schedule";
 import { createUserClient } from "@/server/supabase/server";
 
@@ -14,22 +15,27 @@ export type TaskRecord = {
   phase: string | null;
   sortOrder: number;
   assigneeUserId: string | null;
+  /** What the task is about, if anything (ADR-040). */
+  link: TaskLink | null;
   version: number;
 };
 
-/** Non-archived tasks. RLS limits this to members; callers also use requireWorkspace. */
-export async function loadTasks(workspaceId: string): Promise<TaskRecord[]> {
+const TASK_COLUMNS =
+  "id, title, notes, status, due_date, date_kind, offset_days, template_key, phase, sort_order, assignee_user_id, candidate_id, event_id, hotel_id, version";
+
+/**
+ * Non-archived tasks, optionally only those about one record. RLS limits this to members; callers
+ * also use requireWorkspace.
+ */
+export async function loadTasks(workspaceId: string, about?: TaskLink): Promise<TaskRecord[]> {
   const supabase = await createUserClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("tasks")
-    .select(
-      "id, title, notes, status, due_date, date_kind, offset_days, template_key, phase, sort_order, assignee_user_id, version",
-    )
+    .select(TASK_COLUMNS)
     .eq("wedding_id", workspaceId)
-    .is("archived_at", null)
-    .order("sort_order")
-    .order("created_at")
-    .limit(500);
+    .is("archived_at", null);
+  if (about) query = query.eq(LINK_COLUMN[about.kind], about.id);
+  const { data, error } = await query.order("sort_order").order("created_at").limit(500);
   if (error) throw new Error("Could not load tasks");
   return data.map((t) => ({
     id: t.id,
@@ -43,6 +49,7 @@ export async function loadTasks(workspaceId: string): Promise<TaskRecord[]> {
     phase: t.phase,
     sortOrder: t.sort_order,
     assigneeUserId: t.assignee_user_id,
+    link: linkFromColumns(t),
     version: t.version,
   }));
 }

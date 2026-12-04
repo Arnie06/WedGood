@@ -695,3 +695,32 @@ describe("authorization", () => {
     expect((await viewer.client.from("design_boards").select("id").eq("id", b)).data).toEqual([]);
   });
 });
+
+it("only permits a ready cover from the same board and clears it on removal", async () => {
+  const w = await createWedding(owner);
+  const board = await newBoard(w, { p_category: "Ceremony" });
+  const sibling = await newBoard(w);
+  const image = await newImage(w, board);
+  const siblingImage = await newImage(w, sibling);
+  const note = await newLink(w, board);
+  const update = (cover: string) =>
+    owner.client.rpc("update_design_board", {
+      p_wedding: w,
+      p_board: board,
+      p_expected_version: 1,
+      p_title: "Florals",
+      p_category: "Ceremony",
+      p_cover_item: cover,
+      p_update_presentation: true,
+    });
+  expect((await update(note)).error?.code).toBe("22023");
+  expect((await update(siblingImage.id)).error?.code).toBe("22023");
+  expect(await update(image.id)).toMatchObject({ data: 2, error: null });
+  await rpc(owner, "remove_design_item", { p_wedding: w, p_item: image.id, p_expected_version: 2 });
+  const result = await owner.client
+    .from("design_boards")
+    .select("category, cover_item_id")
+    .eq("id", board)
+    .single();
+  expect(result.data).toEqual({ category: "Ceremony", cover_item_id: null });
+});

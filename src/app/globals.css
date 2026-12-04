@@ -1,22 +1,39 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
 
-/*
- * Compact list spacing (UX-18). The ancestor attribute adds specificity, so a compact class wins
- * over the same property at any breakpoint without relying on stylesheet order.
- */
-@custom-variant compact ([data-density="compact"] &);
-
 @layer base {
-  html {
+  /*
+   * Light or dark (ADR-041). Every colour token is a light-dark() pair, so color-scheme alone
+   * picks the theme, for the page or for any subtree that sets data-theme. No attribute means
+   * light: guest pages and anything rendered before the theme script default to the light design.
+   */
+  html,
+  [data-theme="light"] {
     color-scheme: light;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  [data-theme="system"] {
+    color-scheme: light dark;
+  }
+
+  /* A themed subtree paints its own background, so it never shows the page's theme through. */
+  [data-theme]:not(html) {
+    background-color: --theme(--color-canvas);
+    color: --theme(--color-ink);
+  }
+
+  html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
 
   body {
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: --theme(--color-canvas);
+    color: --theme(--color-ink);
     font-family: var(--font-sans);
     font-size: var(--text-body-md);
     line-height: var(--text-body-md--line-height);
@@ -29,11 +46,11 @@
   *,
   ::before,
   ::after {
-    outline-color: var(--color-focus);
+    outline-color: --theme(--color-focus);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-focus);
+    outline: 2px solid --theme(--color-focus);
     outline-offset: 2px;
   }
 
@@ -42,19 +59,23 @@
   }
 
   ::selection {
-    background-color: var(--color-nav-selected-bg);
-    color: var(--color-ink);
+    background-color: --theme(--color-nav-selected-bg);
+    color: --theme(--color-ink);
   }
 }
 
 @utility glass {
-  background-color: var(--color-glass);
+  background-color: --theme(--color-glass);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 
 @utility record-list {
   @apply divide-y divide-border-hairline rounded-card border border-border-hairline bg-surface;
+}
+
+@utility workspace-page-summary {
+  @apply min-w-0 rounded-card border border-border-hairline bg-surface p-5 shadow-ambient-sm sm:p-6;
 }
 
 @utility tool-nav {
@@ -67,7 +88,7 @@
 
 /* A just-added or just-changed item, briefly highlighted after it is scrolled into view. */
 [data-just-added] {
-  background-color: var(--color-action-secondary-subtle);
+  background-color: --theme(--color-action-secondary-subtle);
   transition: background-color 1.5s ease-out;
 }
 

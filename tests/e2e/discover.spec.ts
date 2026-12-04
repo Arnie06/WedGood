@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { openSections } from "./pick";
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import {
@@ -100,16 +101,17 @@ test("empty state, then add a venue and a vendor by hand", async ({ page }) => {
 
   await page.getByRole("button", { name: "Add a venue" }).click();
   await page.getByLabel(/^Name/).fill("Garden House");
+  await openSections(page.getByRole("dialog", { name: "Add a venue" }));
   await page.getByLabel(/^Seated capacity/).fill("120");
   await page.getByLabel(/^Amount/).fill("6,500");
   await page.getByLabel(/^How is that priced/).selectOption("total");
-  await page.getByLabel(/^Source link/).fill("https://example.com/garden");
+  await page.getByLabel("Page to read", { exact: true }).fill("https://example.com/garden");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Add a venue" })).toBeHidden();
   const card = page.getByRole("listitem").filter({ hasText: "Garden House" });
   await expect(card).toContainText("$6,500.00 for the whole event");
   await expect(card).toContainText("Seats 120");
-  await expect(card).toContainText("Entered by you · source not checked yet");
+  await expect(card).toContainText("· not checked yet");
   await expect(card.getByRole("link", { name: /example\.com/ })).toHaveAttribute("rel", /noopener/);
 
   await page.getByRole("button", { name: "Add a vendor" }).click();
@@ -124,19 +126,78 @@ test("empty state, then add a venue and a vendor by hand", async ({ page }) => {
   expect(await count(wedding)).toBe(2);
 });
 
+test("add a vendor with a photo: the chosen photo is previewed and saved with the record", async ({
+  page,
+}) => {
+  const owner = await appUser("disc-photo");
+  const wedding = await createWedding(owner, { name: "Add Photo" });
+  await signInViaUi(page, owner);
+  await page.goto(`/app/${wedding}/discover`);
+  await page.getByRole("button", { name: "Add a vendor" }).click();
+  const tray = page.getByRole("dialog", { name: "Add a vendor" });
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+
+  // Not an accepted image: refused in the form, nothing previewed.
+  await tray.getByLabel("Upload a photo").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("not an image"),
+  });
+  await expect(tray.getByText("Only JPEG, PNG and WebP images are accepted.")).toBeVisible();
+  await expect(tray.getByRole("img", { name: "The photo you chose" })).toHaveCount(0);
+
+  // Choose, remove, then choose again: the preview follows the choice.
+  await tray.getByLabel("Upload a photo").setInputFiles({
+    name: "studio.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await expect(tray.getByRole("img", { name: "The photo you chose" })).toBeVisible();
+  await tray.getByRole("button", { name: "Remove photo" }).click();
+  await expect(tray.getByRole("img", { name: "The photo you chose" })).toHaveCount(0);
+  await tray.getByLabel("Upload a photo").setInputFiles({
+    name: "studio.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+
+  // A field error keeps the chosen photo, so it is still sent once the error is fixed.
+  await tray.getByLabel(/^Name/).fill("Lantern Photography");
+  await tray.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(tray.getByText("Please check the highlighted details.")).toBeVisible();
+  await expect(tray.getByRole("img", { name: "The photo you chose" })).toBeVisible();
+  await tray.getByLabel(/^What do they do/).selectOption("photographer");
+  await tray.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(tray).toBeHidden();
+  await expect(page.getByText("Saved to your list with your photo.")).toBeVisible();
+
+  const saved = await withSuperuser((db) =>
+    db.query("select photo_key from public.candidates where wedding_id=$1", [wedding]),
+  );
+  expect(saved.rows).toHaveLength(1);
+  expect(saved.rows[0].photo_key).toMatch(new RegExp(`^${wedding}/vendors/`));
+});
+
 test("field errors keep the person's input and save nothing", async ({ page }) => {
   const owner = await appUser("disc-err");
   const wedding = await createWedding(owner, { name: "Err" });
   await signInViaUi(page, owner);
   await page.goto(`/app/${wedding}/discover?addVenue=1`);
-  await page.getByLabel(/^Source link/).fill("javascript:alert(1)");
+  await page.getByLabel("Page to read", { exact: true }).fill("javascript:alert(1)");
+  await openSections(page.getByRole("dialog"), "Price you were quoted");
   await page.getByLabel(/^Amount/).fill("5000");
+  // Close the section again: a field error inside it must open it.
+  await page.locator("summary", { hasText: "Price you were quoted" }).click();
+  await expect(page.getByLabel(/^Amount/)).toBeHidden();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Give it a name.")).toBeVisible();
   await expect(page.getByText(/web address starting with https/)).toBeVisible();
   await expect(page.getByText(/whole event or per guest/)).toBeVisible();
   await expect(page.getByLabel(/^Amount/)).toHaveValue("5000");
-  await expect(page.getByLabel(/^Source link/)).toHaveValue("javascript:alert(1)");
+  await expect(page.getByLabel("Page to read", { exact: true })).toHaveValue("javascript:alert(1)");
   expect(await count(wedding)).toBe(0);
 });
 
@@ -194,13 +255,14 @@ test("edit details, clear a price back to unknown, then remove", async ({ page }
   await page.goto(`/app/${wedding}/discover`);
   await page.getByRole("link", { name: "Garden House" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Garden House" })).toBeVisible();
-  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByRole("button", { name: /^Edit (venue|vendor)$/ }).click();
   await expect(page.getByLabel(/^Amount/)).toHaveValue("6500");
+  await openSections(page.getByRole("dialog", { name: /Edit Garden House/ }));
   await expect(async () => {
-    await page.getByLabel(/^Location/).fill("Sonoma");
+    await page.getByLabel(/^City or town/).fill("Sonoma");
     await page.getByLabel(/^Amount/).fill("");
     await page.waitForTimeout(400);
-    await expect(page.getByLabel(/^Location/)).toHaveValue("Sonoma");
+    await expect(page.getByLabel(/^City or town/)).toHaveValue("Sonoma");
     await expect(page.getByLabel(/^Amount/)).toHaveValue("");
   }).toPass();
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -211,8 +273,9 @@ test("edit details, clear a price back to unknown, then remove", async ({ page }
   await expect(card).toContainText("Price not entered yet");
 
   await page.getByRole("link", { name: "Garden House" }).click();
-  await page.getByRole("button", { name: "Edit details" }).click();
-  await page.getByRole("button", { name: "Remove from my list" }).click();
+  await page.getByRole("button", { name: /^Edit (venue|vendor)$/ }).click();
+  await page.getByRole("button", { name: "Remove venue" }).click();
+  await page.getByRole("button", { name: "Yes, remove venue" }).click();
   await page.waitForURL(`**/app/${wedding}/discover`);
   await expect(page.getByRole("link", { name: "Garden House" })).toHaveCount(0);
   expect(await count(wedding)).toBe(4);
@@ -296,7 +359,7 @@ test("discover pages pass axe and reflow at 320px and 1280px", async ({ page }) 
   }
 });
 
-test("paste a link: bad and unreadable addresses give honest messages and keep what was typed", async ({
+test("fill from website: bad and unreadable addresses give honest messages and keep what was typed", async ({
   page,
 }) => {
   const owner = await appUser("disc-link");
@@ -304,11 +367,11 @@ test("paste a link: bad and unreadable addresses give honest messages and keep w
   await signInViaUi(page, owner);
   await page.goto(`/app/${wedding}/discover/new`);
 
-  const lookup = page.getByRole("button", { name: "Look up this page" });
+  const lookup = page.getByRole("button", { name: "Fill from website" });
   await expect(lookup).toBeDisabled();
 
   await page.getByLabel(/^Name/).fill("My own name");
-  await page.getByLabel("Paste a link").fill("not a web address at all");
+  await page.getByLabel("Page to read", { exact: true }).fill("not a web address at all");
   await lookup.click();
   await expect(page.getByText("Paste a full web address")).toBeVisible();
 
@@ -320,14 +383,14 @@ test("paste a link: bad and unreadable addresses give honest messages and keep w
     "http://10.0.0.1/",
     "ftp://example.com/file",
   ]) {
-    await page.getByLabel("Paste a link").fill(target);
+    await page.getByLabel("Page to read", { exact: true }).fill(target);
     await lookup.click();
     await expect(page.getByText("That address can't be read")).toBeVisible();
   }
 
-  // Pressing Enter in the link box looks it up; it does not submit (save) the form.
-  await page.getByLabel("Paste a link").fill("http://127.0.0.1/");
-  await page.getByLabel("Paste a link").press("Enter");
+  // Pressing Enter in the Website field fills from it; it does not submit (save) the form.
+  await page.getByLabel("Page to read", { exact: true }).fill("http://127.0.0.1/");
+  await page.getByLabel("Page to read", { exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/discover/);
   await expect(page.getByLabel(/^Name/)).toHaveValue("My own name");
   const saved = await withSuperuser((db) =>

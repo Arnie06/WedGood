@@ -25,6 +25,7 @@ import {
 } from "@/server/auth/workspace-guard";
 import { createUserClient } from "@/server/supabase/server";
 import { friendlyGuestError } from "./errors";
+import { loadGuestPrivateDetails } from "./queries";
 
 export type GuestActionState =
   | { status: "idle" }
@@ -142,6 +143,84 @@ export async function saveGuest(_: GuestActionState, form: FormData): Promise<Gu
   return { status: "ok", message: `Added ${checked.guest.fullName}.`, id: data };
 }
 
+export type GuestEditData =
+  | {
+      status: "ok";
+      version: number;
+      showPrivate: boolean;
+      householdNames: string[];
+      values: Record<
+        | "fullName"
+        | "email"
+        | "phone"
+        | "household"
+        | "tags"
+        | "ageGroup"
+        | "dietary"
+        | "accessibility"
+        | "notes",
+        string
+      >;
+    }
+  | { status: "error"; message: string };
+
+/**
+ * Everything the Edit sheet needs for one guest, read when the sheet opens so the guest list does
+ * not carry anyone's private details. The version is the current one, so a stale list cannot
+ * overwrite a newer edit. Private notes are included only for callers allowed to read them.
+ */
+export async function loadGuestForEdit(
+  workspaceId: string,
+  guestId: string,
+): Promise<GuestEditData> {
+  const ids = z.object({ workspaceId: uuid, guestId: uuid }).safeParse({ workspaceId, guestId });
+  if (!ids.success) return { status: "error", message: "Reload the page and try again." };
+  const denied = await authorize(workspaceId);
+  if (denied) return { status: "error", message: "You don't have access to edit guests." };
+  const supabase = await createUserClient();
+  const [guest, households] = await Promise.all([
+    supabase
+      .from("guests")
+      .select("household_id, full_name, email, phone, age_group, tags, archived_at, version")
+      .eq("wedding_id", workspaceId)
+      .eq("id", guestId)
+      .maybeSingle(),
+    supabase
+      .from("households")
+      .select("id, name")
+      .eq("wedding_id", workspaceId)
+      .is("archived_at", null)
+      .order("name")
+      .limit(2500),
+  ]);
+  if (guest.error || households.error) {
+    return { status: "error", message: "Could not load this guest. Try again." };
+  }
+  if (!guest.data || guest.data.archived_at !== null) {
+    return { status: "error", message: "This guest is no longer on your list. Reload the page." };
+  }
+  const showPrivate = await canWritePrivate(workspaceId);
+  const details = showPrivate ? await loadGuestPrivateDetails(workspaceId, guestId) : null;
+  const g = guest.data;
+  return {
+    status: "ok",
+    version: g.version,
+    showPrivate,
+    householdNames: households.data.map((h) => h.name),
+    values: {
+      fullName: g.full_name,
+      email: g.email ?? "",
+      phone: g.phone ?? "",
+      household: households.data.find((h) => h.id === g.household_id)?.name ?? "",
+      tags: g.tags.join(", "),
+      ageGroup: g.age_group === "adult" || g.age_group === "child" ? g.age_group : "",
+      dietary: details?.dietary ?? "",
+      accessibility: details?.accessibility ?? "",
+      notes: details?.notes ?? "",
+    },
+  };
+}
+
 export async function setGuestArchived(
   _: GuestActionState,
   form: FormData,
@@ -173,17 +252,50 @@ export async function setGuestArchived(
   };
 }
 
+export type HouseholdEditData = {
+  id: string;
+  version: number;
+  name: string;
+  address: string | null;
+  notes: string | null;
+};
+
+export async function loadHouseholdForEdit(
+  workspaceId: string,
+  name: string,
+): Promise<
+  { status: "ok"; household: HouseholdEditData | null } | { status: "error"; message: string }
+> {
+  if (!uuid.safeParse(workspaceId).success || name.length > 120)
+    return { status: "error", message: "Check the household name." };
+  const denied = await authorize(workspaceId);
+  if (denied) return { status: "error", message: "You don't have access to edit households." };
+  const client = await createUserClient();
+  const { data, error } = await client
+    .from("households")
+    .select("id, version, name, address, notes")
+    .eq("wedding_id", workspaceId)
+    .is("archived_at", null)
+    .ilike("name", name.replace(/[\\%_]/g, "\\$&"))
+    .maybeSingle();
+  if (error) return { status: "error", message: "Could not load this household. Try again." };
+  return { status: "ok", household: data };
+}
+
 export async function saveHousehold(
   _: GuestActionState,
   form: FormData,
 ): Promise<GuestActionState> {
   const values = readValues(form, ["name", "address", "notes"]);
-  const ids = z.object({ workspaceId: uuid, householdId: uuid, version }).safeParse({
-    workspaceId: form.get("workspaceId"),
-    householdId: form.get("householdId"),
-    version: form.get("version"),
-  });
-  if (!ids.success) return fail("Reload the page and try again.", {}, values);
+  const ids = z
+    .object({ workspaceId: uuid, householdId: uuid.optional(), version: version.optional() })
+    .safeParse({
+      workspaceId: form.get("workspaceId"),
+      householdId: form.get("householdId") || undefined,
+      version: form.get("version") || undefined,
+    });
+  if (!ids.success || (ids.data.householdId && ids.data.version === undefined))
+    return fail("Reload the page and try again.", {}, values);
   const denied = await authorize(ids.data.workspaceId);
   if (denied) return denied;
   const name = (values.name ?? "").replace(/\s+/g, " ").trim();
@@ -198,14 +310,22 @@ export async function saveHousehold(
     return fail("Please check the highlighted details.", errors, values);
   }
   const supabase = await createUserClient();
-  const { error } = await supabase.rpc("update_household", {
-    p_wedding: ids.data.workspaceId,
-    p_household_id: ids.data.householdId,
-    p_expected_version: ids.data.version,
-    p_name: name,
-    p_address: address,
-    p_notes: notes,
-  });
+  const { error } =
+    ids.data.householdId && ids.data.version !== undefined
+      ? await supabase.rpc("update_household", {
+          p_wedding: ids.data.workspaceId,
+          p_household_id: ids.data.householdId,
+          p_expected_version: ids.data.version,
+          p_name: name,
+          p_address: address,
+          p_notes: notes,
+        })
+      : await supabase.rpc("create_household", {
+          p_wedding: ids.data.workspaceId,
+          p_name: name,
+          p_address: address,
+          p_notes: notes,
+        });
   if (error) {
     return error.code === "23505"
       ? fail(

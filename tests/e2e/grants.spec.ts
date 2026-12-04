@@ -136,10 +136,10 @@ test("the owner opens areas to an editor and the editor then sees exactly those"
   await expect(ep.getByLabel("Dietary needs or allergies")).toHaveCount(0);
   await ep.getByLabel(/^Name/).fill("Sam Example");
   await ep.getByRole("button", { name: "Add guest" }).click();
-  await expect(ep.getByText("Added Sam Example.")).toBeVisible();
+  await expect(ep.getByText("1 guest added.")).toBeVisible();
 
   // Seating: the plan opens.
-  await ep.goto(`/app/${f.w}/seating/${f.event}`);
+  await ep.goto(`/app/${f.w}/plan/events/${f.event}/seating`);
   await expect(ep.getByText(/arrange seating in this wedding/)).toHaveCount(0);
   await expect(ep.getByRole("heading", { level: 1 })).toBeVisible();
 

@@ -1,8 +1,10 @@
 "use client";
 
+import { useRef, useState } from "react";
+import { ALLOWED_MIME_TYPES, quoteFileLimitError } from "@/domain/documents/validate";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
-import { TextAreaField } from "@/components/ui/text-area-field";
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { TextField } from "@/components/ui/text-field";
 import type { ProposalField } from "@/domain/proposals/input";
 import type { ProposalActionState } from "@/server/proposals/actions";
@@ -17,16 +19,25 @@ export function ProposalForm({
   hidden,
   submitLabel,
   pendingLabel,
+  acceptFiles = false,
 }: {
   action: Action;
   defaults: ProposalFormDefaults;
   hidden: Record<string, string>;
   submitLabel: string;
   pendingLabel: string;
+  acceptFiles?: boolean;
 }) {
-  const [state, formAction, pending] = useTrayActionState(action, {
-    status: "idle",
-  } as ProposalActionState);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [state, formAction, pending] = useTrayActionState(
+    async (previous: ProposalActionState, form: FormData) => {
+      // Empty native file inputs submit a placeholder; send only files the user selected.
+      if (!fileInput.current?.files?.length) form.delete("quoteFiles");
+      return action(previous, form);
+    },
+    { status: "idle" } satisfies ProposalActionState,
+  );
+  const [fileLimitError, setFileLimitError] = useState<string | null>(null);
   const echoed = state.status === "error" ? state.values : undefined;
   const errors = state.status === "error" ? state.fieldErrors : {};
   const v = (k: ProposalField) => echoed?.[k] ?? defaults[k];
@@ -63,22 +74,37 @@ export function ProposalForm({
           error={errors.validUntil}
         />
       </div>
-      <TextField
-        label="Link to the quote"
-        hint="Optional. We save the link but never open it."
-        name="sourceUrl"
-        type="url"
-        maxLength={2000}
-        autoComplete="off"
-        placeholder="https://"
-        defaultValue={v("sourceUrl")}
-        error={errors.sourceUrl}
-      />
-      <TextAreaField
+      <fieldset className="space-y-3">
+        <legend className="text-label-lg font-semibold">Quote source</legend>
+        <TextField
+          label="Link to the quote"
+          name="sourceUrl"
+          type="url"
+          autoComplete="off"
+          placeholder="https://"
+          defaultValue={v("sourceUrl")}
+          error={errors.sourceUrl}
+        />
+        {acceptFiles && (
+          <TextField
+            label="Upload quote files"
+            name="quoteFiles"
+            ref={fileInput}
+            type="file"
+            multiple
+            accept={ALLOWED_MIME_TYPES.join(",")}
+            hint="Optional. Add up to five PDFs or images, 10 MB total."
+            error={fileLimitError ?? errors.quoteFiles}
+            onChange={(event) =>
+              setFileLimitError(quoteFileLimitError(Array.from(event.target.files ?? [])))
+            }
+          />
+        )}
+      </fieldset>
+      <RichNoteField
         label="Notes"
         hint="Optional. What was promised, what to ask next."
         name="notes"
-        maxLength={2000}
         defaultValue={v("notes")}
         error={errors.notes}
       />
@@ -92,7 +118,12 @@ export function ProposalForm({
           <p className="text-body-md text-action-secondary">{state.message}</p>
         )}
       </div>
-      <Button type="submit" variant="primary" disabled={pending} className="w-full sm:w-auto">
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={pending || fileLimitError !== null}
+        className="w-full sm:w-auto"
+      >
         {pending ? pendingLabel : submitLabel}
       </Button>
     </form>

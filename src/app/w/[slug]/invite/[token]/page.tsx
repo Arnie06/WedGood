@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
+import { GuestThemeScope } from "@/components/theme/guest-theme-scope";
 import { SiteView } from "@/features/website/site-view";
 import { lookupInvitedSite } from "@/server/website/public";
 
@@ -35,8 +36,10 @@ export default async function InvitedSitePage({
     );
   }
   return (
-    <main id="main" className="min-h-dvh">
-      <SiteView site={result.site} rsvpHref={`/rsvp/${encodeURIComponent(token)}`} />
-    </main>
+    <GuestThemeScope theme={result.theme} page>
+      <main id="main" className="min-h-dvh">
+        <SiteView site={result.site} rsvpHref={`/rsvp/${encodeURIComponent(token)}`} />
+      </main>
+    </GuestThemeScope>
   );
 }

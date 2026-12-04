@@ -1,34 +1,38 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { listTimeZones, minorToMajorInput } from "@/domain/wedding/settings";
 import { SettingsForm } from "@/features/workspace/settings-form";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
 import { loadWeddingSettings } from "@/server/workspace/queries";
 import { updateWorkspaceSettings } from "@/server/workspace/actions";
 
-export const metadata: Metadata = { title: "Event details" };
+export const metadata: Metadata = { title: "Wedding details" };
 
 export default async function EventSettingsPage({ params }: { params: Promise<{ w: string }> }) {
   const access = await requireWorkspace((await params).w);
   const s = await loadWeddingSettings(access.wedding.id);
+  const canEdit = hasCapability(access, "settings.edit");
   const zones = listTimeZones();
   return (
     <div className="max-w-xl space-y-6">
-      <div className="space-y-2">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Event details</h1>
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Wedding details
+        </h1>
         <p className="text-body-lg text-ink-muted">
-          The date, budget and guest targets here feed the rest of your plan. Leave anything blank
-          until you know it.
+          Your names, date, location and targets here feed the rest of your plan. Leave anything
+          blank until you know it.
         </p>
-      </div>
+      </header>
       <SettingsForm
         action={updateWorkspaceSettings}
         timeZones={zones.includes(s.timezone) ? zones : [...zones, s.timezone]}
         submitLabel="Save changes"
         pendingLabel="Saving…"
-        readOnly={!hasCapability(access, "settings.edit")}
+        readOnly={!canEdit}
         hidden={{ workspaceId: s.id, version: String(s.version) }}
         defaults={{
+          partnerOneName: s.partnerOneName ?? "",
+          partnerTwoName: s.partnerTwoName ?? "",
           name: s.name,
           date: s.date ?? "",
           timezone: s.timezone,
@@ -38,14 +42,6 @@ export default async function EventSettingsPage({ params }: { params: Promise<{ 
           location: s.location ?? "",
         }}
       />
-      <p>
-        <Link
-          href={`/app/${access.wedding.id}`}
-          className="font-semibold text-action-emphasis underline underline-offset-4"
-        >
-          Back to home
-        </Link>
-      </p>
     </div>
   );
 }

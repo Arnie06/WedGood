@@ -113,7 +113,7 @@ test("a saved edit closes the tray and confirms with a toast", async ({ page }) 
   await page.goto(`/app/${wedding}/plan`);
   await page.getByRole("button", { name: 'Edit "Taste the cake"' }).click();
   const tray = page.getByRole("dialog", { name: "Edit task" });
-  await tray.getByLabel(/^Notes/).fill("Lemon");
+  await tray.getByRole("textbox", { name: /^Notes/ }).fill("Lemon");
   await tray.getByRole("button", { name: "Save changes" }).click();
   await expect(tray).toBeHidden();
   await expect(page.getByRole("region", { name: "Notifications" })).toContainText("Task saved.");

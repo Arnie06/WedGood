@@ -9,6 +9,7 @@ import { parsePublicEnv } from "@/lib/env";
 import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard";
 import { generateInviteToken } from "@/server/members/invite-token";
 import { createUserClient } from "@/server/supabase/server";
+import { listActiveWeddingGuests, listEventInvitationMembers } from "./roster";
 import { friendlyEventError } from "./errors";
 import { readOverridePreview, type OverridePreview } from "./override-preview-read";
 
@@ -289,28 +290,47 @@ export async function createInvitations(
   }
 
   const supabase = await createUserClient();
-  const [guests, invited] = await Promise.all([
-    supabase
-      .from("guests")
-      .select("id, household_id")
-      .eq("wedding_id", ids.data.workspaceId)
-      .is("archived_at", null)
-      .limit(2500),
-    supabase
-      .from("invitation_members")
-      .select("guest_id")
-      .eq("wedding_id", ids.data.workspaceId)
-      .eq("event_id", ids.data.eventId)
-      .eq("active", true)
-      .limit(5000),
-  ]);
-  if (guests.error || invited.error) return fail(friendlyEventError({}), {}, values);
+  const lists = await Promise.all([
+    listActiveWeddingGuests(supabase, ids.data.workspaceId),
+    listEventInvitationMembers(supabase, ids.data.workspaceId, ids.data.eventId),
+  ]).catch(() => null);
+  if (!lists) return fail("We couldn't load the guest list. Try again.", {}, values);
+  const [guests, invited] = lists;
+  const alreadyInvited = new Set(invited.map((m) => m.guest_id));
+  const selectedHouseholds = new Set(pickedHouseholds);
+  const pendingByHousehold = new Map<string, number>();
+  for (const guest of guests) {
+    if (
+      !guest.household_id ||
+      alreadyInvited.has(guest.id) ||
+      !selectedHouseholds.has(guest.household_id)
+    )
+      continue;
+    const count = (pendingByHousehold.get(guest.household_id) ?? 0) + 1;
+    if (count > 12) {
+      return fail(
+        "An invitation link can cover up to 12 named guests.",
+        {
+          picks: "For a larger household, add its guests individually from the event guest list.",
+        },
+        values,
+      );
+    }
+    pendingByHousehold.set(guest.household_id, count);
+  }
   const built = buildInvitationGroups({
-    guests: guests.data.map((g) => ({ id: g.id, householdId: g.household_id })),
+    guests: guests.map((g) => ({ id: g.id, householdId: g.household_id })),
     pickedHouseholdIds: pickedHouseholds,
     pickedGuestIds: pickedGuests,
-    alreadyInvited: new Set(invited.data.map((m) => m.guest_id)),
+    alreadyInvited,
   });
+  if (built.groups.length > 200) {
+    return fail(
+      "Invite up to 200 guests or households at a time.",
+      { picks: "Choose fewer guests." },
+      values,
+    );
+  }
   if (built.groups.length === 0) {
     return fail(
       "Everyone you chose is already invited to this event.",
@@ -346,6 +366,38 @@ export async function createInvitations(
     message: `Created ${rows.length} ${rows.length === 1 ? "invitation" : "invitations"}. Nothing has been sent. Copy each link and share it yourself.${skipped}`,
     links,
   };
+}
+
+export async function removeEventGuest(
+  _: EventActionState,
+  form: FormData,
+): Promise<EventActionState> {
+  const ids = z.object({ workspaceId: uuid, eventId: uuid, memberId: uuid, version }).safeParse({
+    workspaceId: form.get("workspaceId"),
+    eventId: form.get("eventId"),
+    memberId: form.get("memberId"),
+    version: form.get("version"),
+  });
+  if (!ids.success) return fail("Reload the page and try again.");
+  const { workspaceId, eventId, memberId } = ids.data;
+  const denied = await authorize(workspaceId);
+  if (denied) return denied;
+  const supabase = await createUserClient();
+  const { error } = await supabase.rpc("remove_event_guest", {
+    p_wedding: workspaceId,
+    p_event: eventId,
+    p_member: memberId,
+    p_invitation_version: ids.data.version,
+  });
+  if (error) {
+    return fail(
+      error.code === "55006"
+        ? "Revoke the shared multi-event link in Invitations and answers before removing this guest."
+        : friendlyEventError(error),
+    );
+  }
+  refresh(workspaceId);
+  return { status: "ok", message: "Event guest list updated." };
 }
 
 export async function reissueInvitation(

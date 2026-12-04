@@ -2,25 +2,29 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
-import { DENSITIES } from "@/domain/display/density";
+import { VIEW_DEFAULTS } from "@/domain/display/view";
 import { requireWorkspace } from "@/server/auth/workspace-guard";
-import { densityCookie } from "./density";
+import { viewCookie } from "./view";
 
-const input = z.object({ workspaceId: z.uuid(), density: z.enum(DENSITIES) });
+const viewInput = z.object({ workspaceId: z.uuid(), view: z.enum(VIEW_DEFAULTS) });
 
-/** Saves the list spacing for this browser and workspace. Any member may choose their own. */
-export async function setDensity(form: FormData): Promise<void> {
-  const parsed = input.safeParse({
+/**
+ * Saves the default list view (Table, List, Grid or each page's usual view) for this browser and
+ * workspace. Any member may choose their own; it changes nothing anyone else sees.
+ */
+export async function setDefaultView(form: FormData): Promise<void> {
+  const parsed = viewInput.safeParse({
     workspaceId: form.get("workspaceId"),
-    density: form.get("density"),
+    view: form.get("view"),
   });
   if (!parsed.success) return;
-  const { workspaceId, density } = parsed.data;
+  const { workspaceId, view } = parsed.data;
   await requireWorkspace(workspaceId);
-  const { name, path } = densityCookie(workspaceId);
+  const { name, path } = viewCookie(workspaceId);
   const store = await cookies();
-  store.set(name, density, {
+  store.set(name, view, {
     path,
     httpOnly: true,
     sameSite: "lax",
@@ -28,4 +32,5 @@ export async function setDensity(form: FormData): Promise<void> {
     maxAge: 60 * 60 * 24 * 365,
   });
   revalidatePath(path, "layout");
+  redirect(`${path}/settings/display?saved=view`);
 }

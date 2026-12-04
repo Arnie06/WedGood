@@ -1,3 +1,6 @@
+export const LINK_UNAVAILABLE =
+  "That venue, vendor, event or hotel isn't available any more. Choose another, or none.";
+
 /** Maps database errors from plan RPCs to messages safe to show. */
 export function friendlyPlanError(error: { code?: string; message?: string }): string {
   switch (error.code) {
@@ -10,6 +13,7 @@ export function friendlyPlanError(error: { code?: string; message?: string }): s
     case "23505":
       return "This form was already used with different details. Reload and try again.";
     case "22023":
+      if (error.message === "invalid link") return LINK_UNAVAILABLE;
       return "Please check the details and try again.";
     default:
       return "We couldn't save this change. Your details are still here. Try again.";

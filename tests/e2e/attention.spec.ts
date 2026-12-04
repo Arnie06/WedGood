@@ -296,6 +296,7 @@ test("owner: the list, dismiss and show again, handled, and the Event page", asy
   // The Event page lists this event's items only.
   await page.goto(`/app/${f.w}/plan/events/${f.event}`);
   const onEvent = page.getByTestId("event-attention");
+  await onEvent.getByText(/need attention|needs attention/).click();
   await expect(onEvent).toContainText("more guests than the room holds");
   await expect(onEvent).toContainText("1 guest without a seat");
   await expect(onEvent).not.toContainText("Old Barn");
@@ -343,6 +344,13 @@ test("Home, the list and the Event page pass axe and reflow at 320px and 1280px"
     await page.setViewportSize({ width, height: 900 });
     for (const path of [``, `/plan/attention`, `/plan/events/${f.event}`]) {
       await page.goto(`/app/${f.w}${path}`);
+      // On the Event page the items sit in the header's disclosure.
+      if (path.startsWith("/plan/events/")) {
+        await page
+          .getByTestId("event-attention")
+          .getByText(/needs? attention/)
+          .click();
+      }
       await expect(page.getByTestId("attention-item").first()).toBeVisible();
       const axe = await new AxeBuilder({ page }).analyze();
       expect(axe.violations, `axe ${path || "home"}@${width}`).toEqual([]);

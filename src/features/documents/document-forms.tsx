@@ -60,12 +60,14 @@ export function UploadForm({
   options,
   defaultLink,
   accept,
+  fixedLink,
 }: {
   workspaceId: string;
-  options: readonly LinkOption[];
-  defaultLink: string;
   accept: string;
-}) {
+} & (
+  | { options: readonly LinkOption[]; defaultLink: string; fixedLink?: never }
+  | { fixedLink: string; options?: never; defaultLink?: never }
+)) {
   const [created, setCreated] = useState(0);
   const [keyBase] = useState(() => crypto.randomUUID());
   const [state, formAction, pending] = useActionState(
@@ -102,10 +104,10 @@ export function UploadForm({
         error={errors.title}
       />
       <SelectField
-        key={`kind:${v("kind", "contract")}`}
+        key={`kind:${v("kind", fixedLink ? "proposal" : "contract")}`}
         label="What kind of document?"
         name="kind"
-        defaultValue={v("kind", "contract")}
+        defaultValue={v("kind", fixedLink ? "proposal" : "contract")}
         error={errors.kind}
       >
         {DOCUMENT_KINDS.map((k) => (
@@ -114,17 +116,21 @@ export function UploadForm({
           </option>
         ))}
       </SelectField>
-      <SelectField
-        key={`link:${v("link", defaultLink)}`}
-        label="Attach to (optional)"
-        hint="You can attach it later too."
-        name="link"
-        defaultValue={v("link", defaultLink)}
-        error={errors.link}
-      >
-        <option value="">Not attached yet</option>
-        <LinkOptions options={options} />
-      </SelectField>
+      {fixedLink ? (
+        <input type="hidden" name="link" value={fixedLink} />
+      ) : (
+        <SelectField
+          key={`link:${v("link", defaultLink)}`}
+          label="Attach to (optional)"
+          hint="You can attach it later too."
+          name="link"
+          defaultValue={v("link", defaultLink)}
+          error={errors.link}
+        >
+          <option value="">Not attached yet</option>
+          <LinkOptions options={options ?? []} />
+        </SelectField>
+      )}
       <Button type="submit" disabled={pending}>
         {pending ? "Uploading…" : "Upload document"}
       </Button>
@@ -268,6 +274,35 @@ export function DetachButton({
           {state.message}
         </span>
       )}
+    </form>
+  );
+}
+
+export function AttachExistingDocumentForm({
+  workspaceId,
+  target,
+  documents,
+}: {
+  workspaceId: string;
+  target: string;
+  documents: readonly { id: string; title: string }[];
+}) {
+  const [state, formAction, pending] = useTrayActionState(linkDocument, idle);
+  return (
+    <form action={formAction} className="space-y-3">
+      <Hidden values={{ workspaceId, link: target }} />
+      <SelectField name="documentId" label="Document" required defaultValue="">
+        <option value="">Choose a document</option>
+        {documents.map(({ id, title }) => (
+          <option key={id} value={id}>
+            {title}
+          </option>
+        ))}
+      </SelectField>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Attaching…" : "Attach file"}
+      </Button>
+      <Feedback state={state} />
     </form>
   );
 }

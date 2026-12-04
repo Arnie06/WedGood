@@ -17,7 +17,7 @@ export function DashboardHero({
   settings?: { href: string; label: string };
 }) {
   return (
-    <header className="relative isolate flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden rounded-panel border border-border-hairline bg-surface-sunken px-5 py-5 sm:px-8 sm:py-7">
+    <header className="relative isolate flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden rounded-panel border border-border-hairline bg-surface px-5 py-5 sm:px-8 sm:py-7">
       <div className="min-w-0 flex-1 basis-52">
         <Ornament className="mb-1 max-w-25" />
         <h1 className="font-serif text-headline-mobile wrap-anywhere sm:text-display-mobile lg:text-display-lg">
@@ -91,7 +91,7 @@ export function DashboardMetric({
 }) {
   const content = (
     <>
-      <span className="grid size-8 shrink-0 place-items-center rounded-control bg-surface-sunken text-action-secondary sm:size-9">
+      <span className="grid size-8 shrink-0 place-items-center text-action-secondary sm:size-9">
         <Icon aria-hidden="true" className="size-4" strokeWidth={1.7} />
       </span>
       <span className="min-w-0 grow">

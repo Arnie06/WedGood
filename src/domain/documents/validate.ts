@@ -17,6 +17,16 @@ export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
 };
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+export function quoteFileLimitError(files: readonly { size: number }[]): string | null {
+  if (files.length > 5) return "Choose up to five quote files.";
+  if (files.some(({ size }) => size === 0)) return "Remove any empty files and try again.";
+  if (files.reduce((sum, { size }) => sum + size, 0) > MAX_DOCUMENT_BYTES) {
+    return "Choose quote files up to 10 MB total.";
+  }
+  return null;
+}
+
 export const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "image/jpeg",

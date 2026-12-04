@@ -17,6 +17,8 @@ export type SettingsDefaults = {
   targetBudget: string;
   targetGuestCount: string;
   location: string;
+  partnerOneName: string;
+  partnerTwoName: string;
 };
 
 type Action = (state: SettingsFormState, form: FormData) => Promise<SettingsFormState>;
@@ -64,84 +66,107 @@ export function SettingsForm({
       {Object.entries(hidden).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <fieldset disabled={readOnly || pending} className="m-0 min-w-0 space-y-6 border-0 p-0">
-        <legend className="sr-only">Wedding details</legend>
-        <TextField
-          label="Wedding name"
-          name="name"
-          required
-          maxLength={160}
-          autoComplete="off"
-          placeholder="e.g. Alex & Morgan"
-          defaultValue={v("name")}
-          error={errors.name}
-        />
-        <TextField
-          label="Wedding date"
-          hint="Have a date in mind? It's okay if you're still deciding."
-          name="date"
-          type="date"
-          defaultValue={v("date")}
-          error={errors.date}
-        />
-        <TextField
-          label="Location"
-          hint="A city or region is plenty. Optional."
-          name="location"
-          maxLength={200}
-          autoComplete="off"
-          defaultValue={v("location")}
-          error={errors.location}
-        />
-        <TextField
-          label="Budget target"
-          hint="Set a target, or come back when you're ready."
-          name="targetBudget"
-          inputMode="decimal"
-          autoComplete="off"
-          defaultValue={v("targetBudget")}
-          error={errors.targetBudget}
-        />
-        <SelectField
-          label="Currency"
-          name="baseCurrency"
-          required
-          defaultValue={v("baseCurrency")}
-          error={errors.baseCurrency}
-        >
-          {SUPPORTED_CURRENCIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </SelectField>
-        <TextField
-          label="Guest count target"
-          hint="A rough number is fine. Optional."
-          name="targetGuestCount"
-          inputMode="numeric"
-          autoComplete="off"
-          defaultValue={v("targetGuestCount")}
-          error={errors.targetGuestCount}
-        />
-        <SelectField
-          label="Time zone"
-          hint="Where the wedding takes place. Dates and times follow this zone."
-          name="timezone"
-          required
-          ref={zoneRef}
-          defaultValue={v("timezone")}
-          onChange={() => {
-            zoneTouched.current = true;
-          }}
-          error={errors.timezone}
-        >
-          {timeZones.map((z) => (
-            <option key={z} value={z}>
-              {z.replaceAll("_", " ")}
-            </option>
-          ))}
-        </SelectField>
+      <fieldset disabled={readOnly || pending} className="m-0 min-w-0 space-y-8 border-0 p-0">
+        <fieldset className="mx-0 min-w-0 space-y-4 border-0 p-0">
+          <legend className="mb-2 font-serif text-headline-sm">The couple</legend>
+          <TextField
+            label="Partner 1 name"
+            name="partnerOneName"
+            maxLength={80}
+            autoComplete="off"
+            defaultValue={v("partnerOneName")}
+            error={errors.partnerOneName}
+          />
+          <TextField
+            label="Partner 2 name"
+            name="partnerTwoName"
+            maxLength={80}
+            autoComplete="off"
+            defaultValue={v("partnerTwoName")}
+            error={errors.partnerTwoName}
+          />
+          <TextField
+            label="Wedding name"
+            name="name"
+            maxLength={160}
+            autoComplete="off"
+            hint="Leave blank to use your names, like “Alex & Morgan”."
+            defaultValue={v("name")}
+            error={errors.name}
+          />
+        </fieldset>
+        <fieldset className="mx-0 min-w-0 space-y-4 border-0 p-0">
+          <legend className="mb-2 font-serif text-headline-sm">When and where</legend>
+          <TextField
+            label="Wedding date"
+            hint="Have a date in mind? It's okay if you're still deciding."
+            name="date"
+            type="date"
+            defaultValue={v("date")}
+            error={errors.date}
+          />
+          <TextField
+            label="Location"
+            hint="Where the wedding will be. A city or region is plenty. Optional."
+            name="location"
+            maxLength={200}
+            autoComplete="off"
+            defaultValue={v("location")}
+            error={errors.location}
+          />
+          <SelectField
+            label="Time zone"
+            hint="Where the wedding takes place. Dates and times follow this zone."
+            name="timezone"
+            required
+            ref={zoneRef}
+            defaultValue={v("timezone")}
+            onChange={() => {
+              zoneTouched.current = true;
+            }}
+            error={errors.timezone}
+          >
+            {timeZones.map((z) => (
+              <option key={z} value={z}>
+                {z.replaceAll("_", " ")}
+              </option>
+            ))}
+          </SelectField>
+        </fieldset>
+        <fieldset className="mx-0 min-w-0 space-y-4 border-0 p-0">
+          <legend className="mb-2 font-serif text-headline-sm">Targets</legend>
+          <TextField
+            label="Guest count target"
+            hint="A rough number is fine. Optional."
+            name="targetGuestCount"
+            inputMode="numeric"
+            autoComplete="off"
+            defaultValue={v("targetGuestCount")}
+            error={errors.targetGuestCount}
+          />
+          <TextField
+            label="Budget target"
+            hint="Set a target, or come back when you're ready."
+            name="targetBudget"
+            inputMode="decimal"
+            autoComplete="off"
+            defaultValue={v("targetBudget")}
+            error={errors.targetBudget}
+          />
+          <SelectField
+            label="Currency"
+            name="baseCurrency"
+            required
+            defaultValue={v("baseCurrency")}
+            error={errors.baseCurrency}
+          >
+            {SUPPORTED_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </SelectField>
+        </fieldset>
       </fieldset>
 
       <div aria-live="polite" className="min-h-6">

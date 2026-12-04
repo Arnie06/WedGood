@@ -165,18 +165,23 @@ test("seating keeps each finalized version and shows it as it was", async ({ pag
   await s.finalize();
   await signInViaUi(page, owner);
 
-  await page.goto(`/app/${s.w}/seating/${s.event}`);
-  await page.getByRole("link", { name: "List", exact: true }).click();
+  await page.goto(`/app/${s.w}/plan/events/${s.event}/seating?tab=final`);
   await expect(page.getByRole("heading", { name: "Finalized versions (2)" })).toBeVisible();
   const views = page.getByRole("link", { name: "View", exact: true });
   await expect(views).toHaveCount(2);
 
   // Newest first: the second copy has Fish, the first has Chicken.
   await views.nth(1).click();
+  const chartPath = `/app/${s.w}/plan/events/${s.event}/seating`;
+  await expect(page).toHaveURL(new RegExp(`${chartPath}/versions/[^/]+$`));
+  const versionPath = new URL(page.url()).pathname;
   await expect(page.getByText("Older version")).toBeVisible();
   await expect(page.getByText("Ada Example")).toBeVisible();
   await expect(page.getByText("Chicken")).toBeVisible();
   await expect(page.getByText("Fish")).toHaveCount(0);
+  await page.goto(versionPath.replace(chartPath, `/app/${s.w}/seating/${s.event}`));
+  await expect(page).toHaveURL(versionPath);
+  await expect(page.getByText("Older version")).toBeVisible();
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
@@ -187,6 +192,10 @@ test("seating keeps each finalized version and shows it as it was", async ({ pag
   expect(overflow).toBeLessThanOrEqual(0);
 
   await page.getByRole("link", { name: "Back to the seating plan" }).click();
+  await page
+    .getByRole("navigation", { name: "Chart sections" })
+    .getByRole("link", { name: "Final plan", exact: true })
+    .click();
   await page.getByRole("link", { name: "View", exact: true }).first().click();
   await expect(page.getByText("Fish")).toBeVisible();
   await expect(page.getByText("Chicken")).toHaveCount(0);
@@ -217,7 +226,9 @@ test("a viewer cannot open a version or see reply history", async ({ page }) => 
   await viewer.client.rpc("redeem_collaborator_invite", { p_token_hash: hash });
   await signInViaUi(page, viewer);
 
-  const version = await page.goto(`/app/${s.w}/seating/${s.event}/versions/${snapshot}`);
+  const version = await page.goto(
+    `/app/${s.w}/plan/events/${s.event}/seating/versions/${snapshot}`,
+  );
   expect(version?.status()).toBe(404);
   const guest = await page.goto(`/app/${s.w}/guests/${s.ada}`);
   expect(guest?.status()).toBe(404);

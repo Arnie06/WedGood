@@ -535,6 +535,15 @@ async function main() {
       price: 350_000,
       basis: "total",
     },
+    {
+      key: "lens",
+      kind: "vendor",
+      category: "photographer",
+      name: "Example Lens Studio (fictional)",
+      location: "Example County (fictional)",
+      price: 280_000,
+      basis: "total",
+    },
   ] as const;
   for (const c of candidates) {
     check(

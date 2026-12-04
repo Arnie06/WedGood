@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveEventZone, validateEvent } from "./event";
+import { effectiveEventZone, formatEventDateShort, validateEvent } from "./event";
 
 describe("validateEvent", () => {
   it("keeps blank optional numbers unknown, never zero", () => {
@@ -78,5 +78,18 @@ describe("effectiveEventZone", () => {
     expect(effectiveEventZone(null, "America/Chicago")).toBe("America/Chicago");
     expect(effectiveEventZone(undefined, "America/Chicago")).toBe("America/Chicago");
     expect(effectiveEventZone("  ", "America/Chicago")).toBe("America/Chicago");
+  });
+});
+
+describe("formatEventDateShort", () => {
+  it("gives the compact date for a table, in the event's own calendar day", () => {
+    expect(formatEventDateShort("2027-12-26")).toBe("Dec 26, 2027");
+    expect(formatEventDateShort("2027-01-01")).toBe("Jan 1, 2027");
+  });
+
+  it("is null when there is no valid date", () => {
+    expect(formatEventDateShort(null)).toBeNull();
+    expect(formatEventDateShort("2027-02-30")).toBeNull();
+    expect(formatEventDateShort("soon")).toBeNull();
   });
 });

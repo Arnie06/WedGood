@@ -243,7 +243,7 @@ export function GuaranteeCard({
           locked={current.count}
           yes={demand.yes}
           waiting={demand.waiting}
-          {...(canManage && { href: `${base}/plan/events/${eventId}#caterer-heading` })}
+          {...(canManage && { href: `${base}/plan/events/${eventId}/meals#caterer-heading` })}
         />
       )}
       {bookings.map((b) => {

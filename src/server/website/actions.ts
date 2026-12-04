@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { GUEST_THEMES, GUEST_THEME_LABELS } from "@/domain/display/theme";
 import { LIMITS, parseSiteForm, validateSlug } from "@/domain/website/site";
 import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard";
 import { createUserClient } from "@/server/supabase/server";
@@ -150,4 +151,36 @@ export async function unpublishSite(
   if (error) return fail(friendlyWebsiteError(error));
   refresh(ids.data.workspaceId);
   return { status: "ok", message: "Unpublished. The public page is gone." };
+}
+
+/**
+ * Light, dark or each guest's device for the website and RSVP links (ADR-041). Presentation only, so
+ * it applies at once without republishing. Same permission as publishing: it changes what the public
+ * sees. The database re-checks both the permission and the value.
+ */
+export async function saveGuestTheme(
+  _: WebsiteActionState,
+  form: FormData,
+): Promise<WebsiteActionState> {
+  const parsed = z
+    .object({ workspaceId: uuid, theme: z.enum(GUEST_THEMES) })
+    .safeParse({ workspaceId: form.get("workspaceId"), theme: form.get("theme") });
+  if (!parsed.success) return fail("Choose how guest pages should look.");
+  try {
+    await requireCapability(parsed.data.workspaceId, "site.publish");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return fail(friendlyWebsiteError({ code: "42501" }));
+    throw e;
+  }
+  const supabase = await createUserClient();
+  const { error } = await supabase.rpc("set_guest_theme", {
+    p_wedding: parsed.data.workspaceId,
+    p_theme: parsed.data.theme,
+  });
+  if (error) return fail(friendlyWebsiteError(error));
+  refresh(parsed.data.workspaceId);
+  return {
+    status: "ok",
+    message: `Saved. Guest pages now use: ${GUEST_THEME_LABELS[parsed.data.theme]}.`,
+  };
 }

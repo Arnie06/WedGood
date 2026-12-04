@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Card, CardTitle } from "@/components/ui/card";
 import { attentionSummary } from "@/domain/attention/attention";
 import { AttentionList } from "@/features/attention/attention-list";
@@ -7,8 +6,6 @@ import { requireWorkspace } from "@/server/auth/workspace-guard";
 import { loadAttention, loadAttentionHistory } from "@/server/attention/queries";
 
 export const metadata: Metadata = { title: "Needs attention" };
-
-const link = "font-semibold text-action-emphasis underline underline-offset-4";
 
 export default async function AttentionPage({ params }: { params: Promise<{ w: string }> }) {
   const access = await requireWorkspace((await params).w);
@@ -23,13 +20,10 @@ export default async function AttentionPage({ params }: { params: Promise<{ w: s
 
   return (
     <div className="max-w-3xl space-y-6" data-testid="attention-page">
-      <header className="space-y-2">
-        <p className="text-body-md">
-          <Link href={base} className={`${link} inline-flex min-h-11 items-center`}>
-            Home
-          </Link>
-        </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Needs attention</h1>
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Needs attention
+        </h1>
         <p className="text-body-lg text-ink-muted">
           {attentionSummary(visible.length)} Each item links to where you can sort it out, and
           Details shows what it affects and what has happened so far. Nothing here changes your

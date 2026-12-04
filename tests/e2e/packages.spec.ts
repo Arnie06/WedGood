@@ -171,7 +171,7 @@ test("preview, create, download PDF and CSV, then notice the plan changed", asyn
 
   await page.goto(`/app/${wedding}/plan/packages`);
   await expect(page.getByText("Plan has changed")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Download PDF/ })).toBeVisible();
 });
 
 test("contacts and notes appear only when chosen", async ({ page }) => {

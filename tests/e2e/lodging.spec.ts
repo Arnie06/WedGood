@@ -124,8 +124,12 @@ test("a hotel, a room block, a pickup report, the budget card, stays and the web
   await page.setViewportSize({ width: 390, height: 900 });
   await signInViaUi(page, f.owner);
 
-  await page.goto(`/app/${f.w}/plan`);
-  await page.getByRole("link", { name: "Lodging" }).click();
+  await page.goto(`/app/${f.w}/plan/events`);
+  await page.getByText("Plan pages", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Plan pages" })
+    .getByRole("link", { name: "Lodging" })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Lodging" })).toBeVisible();
 
   // Add a hotel (shown to guests, rate hidden by default).

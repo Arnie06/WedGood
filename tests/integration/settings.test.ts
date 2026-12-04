@@ -275,3 +275,114 @@ describe("update_wedding_settings", () => {
     expect((await row(wedding)).name).not.toBe("Hacked");
   });
 });
+
+describe("partner names", () => {
+  async function names(id: string) {
+    return withSuperuser(async (db) => {
+      const r = await db.query(
+        "select partner_one_name, partner_two_name from public.weddings where id=$1",
+        [id],
+      );
+      return r.rows[0];
+    });
+  }
+
+  it("are optional on create, trimmed, and part of the idempotency payload", async () => {
+    const u = await createUser("settings-names");
+    const key = randomUUID();
+    const { data: id, error } = await u.client.rpc("create_wedding", {
+      p_name: "Alex & Morgan",
+      p_timezone: "America/Chicago",
+      p_base_currency: "USD",
+      p_idempotency_key: key,
+      p_partner_one_name: "  Alex ",
+      p_partner_two_name: " ",
+    });
+    expect(error).toBeNull();
+    expect(await names(id!)).toEqual({ partner_one_name: "Alex", partner_two_name: null });
+    const changed = await u.client.rpc("create_wedding", {
+      p_name: "Alex & Morgan",
+      p_timezone: "America/Chicago",
+      p_base_currency: "USD",
+      p_idempotency_key: key,
+      p_partner_one_name: "Sam",
+    });
+    expect(changed.error?.code).toBe("23505");
+  });
+
+  it("are saved, cleared when omitted, audited without values, and limited to 80 characters", async () => {
+    const id = await createWedding(owner, { name: "Names" });
+    expect(
+      (await update(owner, id, 1, { p_partner_one_name: "Alex", p_partner_two_name: "Morgan" }))
+        .data,
+    ).toBe(2);
+    expect(await names(id)).toEqual({ partner_one_name: "Alex", partner_two_name: "Morgan" });
+    // Full replacement: a save without the names clears them, like other optional fields.
+    expect((await update(owner, id, 2, { p_partner_two_name: "Morgan" })).data).toBe(3);
+    expect(await names(id)).toEqual({ partner_one_name: null, partner_two_name: "Morgan" });
+    expect((await update(owner, id, 3, { p_partner_one_name: "x".repeat(81) })).error?.code).toBe(
+      "22023",
+    );
+    await withSuperuser(async (db) => {
+      const a = await db.query(
+        "select safe_changes from public.audit_events where wedding_id=$1 and action='wedding.settings_updated' order by revision",
+        [id],
+      );
+      expect(a.rows[0].safe_changes.changed).toEqual(
+        expect.arrayContaining(["partnerOneName", "partnerTwoName"]),
+      );
+      expect(JSON.stringify(a.rows)).not.toMatch(/Alex|Morgan/);
+    });
+  });
+
+  it("can only be changed by owners and partners", async () => {
+    const id = await createWedding(owner, { name: "Names auth" });
+    const viewer = await createUser("settings-names-viewer");
+    await withSuperuser((db) =>
+      db.query(
+        "insert into public.memberships (wedding_id, user_id, role) values ($1,$2,'viewer')",
+        [id, viewer.id],
+      ),
+    );
+    expect((await update(viewer, id, 1, { p_partner_one_name: "Eve" })).error?.code).toBe("42501");
+    expect(await names(id)).toEqual({ partner_one_name: null, partner_two_name: null });
+  });
+});
+
+it("saves optional airport details with shared settings authorization and versioning", async () => {
+  const other = await createUser("airport-outsider");
+  const w = await createWedding(owner);
+  const args = {
+    p_wedding: w,
+    p_expected_version: 1,
+    p_airport: "OAK",
+    p_minutes: 0,
+    p_miles: 22.5,
+  };
+  expect((await other.client.rpc("update_wedding_airport", args)).error?.code).toBe("42501");
+  expect(
+    (await owner.client.rpc("update_wedding_airport", { ...args, p_miles: 22.55 })).error?.code,
+  ).toBe("23514");
+  expect(await owner.client.rpc("update_wedding_airport", args)).toMatchObject({
+    data: 2,
+    error: null,
+  });
+  expect((await owner.client.rpc("update_wedding_airport", args)).error?.code).toBe("55000");
+  expect(
+    await owner.client.rpc("update_wedding_airport", {
+      p_wedding: w,
+      p_expected_version: 2,
+      p_miles: 22.5,
+    }),
+  ).toMatchObject({ data: 3, error: null });
+  const { data } = await owner.client
+    .from("weddings")
+    .select("nearest_airport, airport_travel_minutes, airport_distance_miles")
+    .eq("id", w)
+    .single();
+  expect(data).toEqual({
+    nearest_airport: null,
+    airport_travel_minutes: null,
+    airport_distance_miles: 22.5,
+  });
+});

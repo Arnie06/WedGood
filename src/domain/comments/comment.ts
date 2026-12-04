@@ -1,3 +1,5 @@
+import { plainNote } from "@/domain/notes/rich-notes";
+
 /** Comment rules shared by the form, the server action and (re-checked) the database. */
 
 export const COMMENT_KINDS = ["candidate", "comparison", "design_board"] as const;
@@ -16,10 +18,10 @@ export const KIND_LABELS: Record<CommentKind, string> = {
 
 export type ParsedComment = { ok: true; body: string } | { ok: false; error: string };
 
-/** Trims, rejects empty and over-long text. Stored and rendered as plain text, never HTML. */
+/** Trims, rejects empty and over-long text. The renderer supports the shared restricted note format. */
 export function parseCommentBody(raw: string): ParsedComment {
   const body = raw.replace(/\r\n?/g, "\n").trim();
-  if (body.length === 0) return { ok: false, error: "Write a comment first." };
+  if (!plainNote(body)) return { ok: false, error: "Write a comment first." };
   if ([...body].length > MAX_COMMENT_LENGTH) {
     return { ok: false, error: `Keep comments under ${MAX_COMMENT_LENGTH} characters.` };
   }

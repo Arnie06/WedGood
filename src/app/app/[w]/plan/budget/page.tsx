@@ -1,9 +1,9 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { WorkspacePageHeading } from "@/components/shell/workspace-page-heading";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardTitle } from "@/components/ui/card";
-import { DensityToggle } from "@/components/ui/density-toggle";
 import { TrayButton } from "@/components/ui/tray";
 import { newItemDefaults, reservePercentText } from "@/domain/budget/input";
 import { formatMinor } from "@/domain/money/money";
@@ -30,7 +30,6 @@ import { loadDriftRows } from "@/server/events/guarantee";
 import { DriftNote } from "@/features/events/drift-note";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
 import { loadWeddingSettings } from "@/server/workspace/queries";
-import { readDensity } from "@/server/display/density";
 import { PossibleCostsCard } from "@/features/budget/possible-costs-card";
 import { lodgingEnabled } from "@/server/lodging/flag";
 import { loadPossibleCosts } from "@/server/lodging/queries";
@@ -43,7 +42,6 @@ export default async function BudgetPage({ params }: { params: Promise<{ w: stri
   const access = await requireWorkspace((await params).w);
   const base = `/app/${access.wedding.id}`;
   const canEdit = hasCapability(access, "budget.manage");
-  const density = await readDensity(access.wedding.id, access.membership.role);
   const [settings, inputs, events, possibleCosts] = await Promise.all([
     loadWeddingSettings(access.wedding.id),
     loadBudgetInputs(access.wedding.id),
@@ -156,7 +154,7 @@ export default async function BudgetPage({ params }: { params: Promise<{ w: stri
                 yes={r.yes}
                 waiting={r.waiting}
                 eventName={r.eventName}
-                href={`${base}/plan/events/${r.eventId}#caterer-heading`}
+                href={`${base}/plan/events/${r.eventId}/meals#caterer-heading`}
                 testId="budget-drift-note"
               />
             ))}
@@ -331,7 +329,6 @@ export default async function BudgetPage({ params }: { params: Promise<{ w: stri
             <h2 id="cats" className="font-serif text-headline-sm">
               Categories
             </h2>
-            <DensityToggle workspaceId={access.wedding.id} density={density} />
           </div>
           <ul className="record-list">
             {s.categories.map((row) => {
@@ -406,7 +403,7 @@ export default async function BudgetPage({ params }: { params: Promise<{ w: stri
                         return (
                           <li
                             key={item.id}
-                            className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-3 py-2 sm:gap-x-5 sm:px-4 sm:py-3 compact:py-1 ${canEdit ? "sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_5.5rem]" : "sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)]"}`}
+                            className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-3 py-2 sm:gap-x-5 sm:px-4 sm:py-3 ${canEdit ? "sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_5.5rem]" : "sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)]"}`}
                           >
                             <div className="col-span-full min-w-0 space-y-0.5 sm:col-span-1">
                               <p className="text-body-md font-semibold wrap-anywhere">
@@ -424,6 +421,12 @@ export default async function BudgetPage({ params }: { params: Promise<{ w: stri
                                 </p>
                               )}
                               {drift && <p className="text-body-sm text-ink-muted">{drift}</p>}
+                              {item.notes && (
+                                <RichNoteContent
+                                  value={item.notes}
+                                  className="text-body-sm text-ink-muted"
+                                />
+                              )}
                             </div>
                             <p className="min-w-0 text-body-md font-semibold wrap-anywhere tabular-nums sm:text-right">
                               {bookedItems.has(item.id)

@@ -58,7 +58,12 @@ test("a new user creates a workspace with only a name; unknowns stay unknown", a
   await page.waitForURL(/\/app\/[0-9a-f-]{36}$/);
 
   await expect(page.getByRole("heading", { name: "Jules & Sam", level: 1 })).toBeVisible();
-  await expect(page.getByText("Not set yet")).toHaveCount(4);
+  await expect(page.getByText("Date to be decided")).toBeVisible();
+  const overview = page.getByRole("list", { name: "Planning overview" });
+  await expect(overview.getByRole("link", { name: /Budget target/ })).toContainText("To be set");
+  await expect(overview.getByRole("link", { name: /Guests on your list/ })).toHaveText(
+    /Guests on your list\s*0$/,
+  );
   const id = page.url().split("/").pop()!;
   await withSuperuser(async (db) => {
     const r = await db.query(
@@ -91,8 +96,65 @@ test("optional details persist across reload and show a date-only countdown", as
   await expect(page.getByText("May 22, 2099")).toBeVisible();
   await expect(page.getByRole("main").getByText(/days to go/)).toBeVisible();
   await expect(page.getByText("$40,000.00")).toBeVisible();
-  await expect(page.getByText("120", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Planning overview" })
+      .getByRole("link", { name: /Guests on your list/ }),
+  ).toContainText("Target 120");
   await expect(page.getByText("Napa Valley")).toBeVisible();
+});
+
+test("the couple's names name the workspace and are kept when details are edited", async ({
+  page,
+}) => {
+  const user = await appUser("onb-names");
+  await signInViaUi(page, user);
+  await page.goto("/app/onboarding");
+  await page.getByLabel("Partner 1 name").fill("Jules");
+  await page.getByLabel("Partner 2 name").fill("Sam");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.waitForURL(/\/app\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Jules & Sam", level: 1 })).toBeVisible();
+
+  const id = page.url().split("/").pop()!;
+  await page.goto(`/app/${id}/settings/event`);
+  const couple = page.getByRole("group", { name: "The couple" });
+  await expect(couple.getByLabel("Partner 1 name")).toHaveValue("Jules");
+  await expect(couple.getByLabel("Partner 2 name")).toHaveValue("Sam");
+  await expect(couple.getByLabel(/^Wedding name/)).toHaveValue("Jules & Sam");
+  await expect(page.getByRole("group", { name: "When and where" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Targets" })).toBeVisible();
+
+  // Editing another field keeps the names; the wedding name keeps what was typed.
+  await page.getByLabel("Guest count target").fill("80");
+  await couple.getByLabel(/^Wedding name/).fill("Jules and Sam's Wedding");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await withSuperuser(async (db) => {
+    const r = await db.query(
+      "select name, partner_one_name, partner_two_name, target_guest_count from public.weddings where id=$1",
+      [id],
+    );
+    expect(r.rows[0]).toEqual({
+      name: "Jules and Sam's Wedding",
+      partner_one_name: "Jules",
+      partner_two_name: "Sam",
+      target_guest_count: 80,
+    });
+  });
+
+  // The home page's one-field quick set keeps the names too.
+  await page.goto(`/app/${id}`);
+  await page.getByLabel(/^Budget target/).fill("25000");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("$25,000.00").first()).toBeVisible();
+  await withSuperuser(async (db) => {
+    const r = await db.query(
+      "select partner_one_name, partner_two_name from public.weddings where id=$1",
+      [id],
+    );
+    expect(r.rows[0]).toEqual({ partner_one_name: "Jules", partner_two_name: "Sam" });
+  });
 });
 
 test("invalid details show field errors and keep what was typed", async ({ page }) => {
@@ -104,7 +166,7 @@ test("invalid details show field errors and keep what was typed", async ({ page 
   await page.getByLabel("Location").fill("Somewhere");
   await page.getByRole("button", { name: "Create workspace" }).click();
 
-  await expect(page.getByText("Give your wedding a name")).toBeVisible();
+  await expect(page.getByText("Add your names, or give your wedding a name.")).toBeVisible();
   await expect(page.getByText("Enter an amount like 40000")).toBeVisible();
   await expect(page.getByText("Enter a whole number")).toBeVisible();
   await expect(page.getByLabel("Budget target")).toHaveValue("lots");
@@ -135,7 +197,53 @@ test("owner edits event details and clears one back to unknown", async ({ page }
 
   await page.goto(`/app/${wedding}`);
   await expect(page.getByRole("heading", { name: "Edited", level: 1 })).toBeVisible();
-  await expect(page.getByText("Still deciding is fine.")).toBeVisible();
+  await expect(page.getByText("Date to be decided")).toBeVisible();
+});
+
+test("airport travel time is kept in Vendors beside the preferred maximum", async ({ page }) => {
+  const owner = await appUser("onb-airport");
+  const wedding = await createWedding(owner);
+  const legacy = await owner.client.rpc("update_wedding_airport", {
+    p_wedding: wedding,
+    p_expected_version: 1,
+    p_airport: "OAK",
+    p_miles: 22.5,
+  });
+  expect(legacy.error).toBeNull();
+  // Wedding details holds only the core facts; the estimate lives in Vendors.
+  await signInViaUi(page, owner, `/app/${wedding}/settings/event`);
+  await expect(page.getByRole("heading", { level: 1, name: "Wedding details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /travel time/ })).toHaveCount(0);
+  await page.goto(`/app/${wedding}/vendors`);
+  await page.getByRole("button", { name: "Add travel time" }).click();
+  const tray = page.getByRole("dialog", { name: "Estimated airport travel time" });
+  const minutes = tray.getByLabel("Travel time (minutes)");
+  await expect(tray.getByLabel("Airport name or code")).toHaveCount(0);
+  await minutes.fill("-1");
+  await tray.getByRole("button", { name: "Save travel time" }).click();
+  await expect(tray.getByText("Enter a whole number from 0 to 1,440.")).toBeVisible();
+  await minutes.fill("35");
+  await tray.getByRole("button", { name: "Save travel time" }).click();
+  await expect(tray).toBeHidden();
+  await expect(page.getByText("About 35 min from the nearest major airports")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Edit travel time" }).click();
+  await expect(minutes).toHaveValue("35");
+  await minutes.fill("");
+  await tray.getByRole("button", { name: "Save travel time" }).click();
+  await expect(
+    page.getByText("How long it takes from the nearest major airports to your wedding location."),
+  ).toBeVisible();
+  const { data } = await owner.client
+    .from("weddings")
+    .select("nearest_airport, airport_travel_minutes, airport_distance_miles")
+    .eq("id", wedding)
+    .single();
+  expect(data).toEqual({
+    nearest_airport: "OAK",
+    airport_travel_minutes: null,
+    airport_distance_miles: 22.5,
+  });
 });
 
 test("a stale edit is refused with a reload message and does not overwrite", async ({ page }) => {

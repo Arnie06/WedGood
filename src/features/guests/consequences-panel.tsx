@@ -80,7 +80,7 @@ export function ConsequencesPanel({
       {items.map(({ eventId, eventName, change, consequences: c }) => {
         const href = (l: ConsequenceLink) =>
           l === "seating"
-            ? `${base}/seating/${eventId}`
+            ? `${base}/plan/events/${eventId}/seating`
             : l === "event"
               ? `${base}/plan/events/${eventId}`
               : l === "attention"

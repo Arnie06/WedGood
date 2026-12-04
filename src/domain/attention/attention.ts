@@ -226,7 +226,7 @@ export function computeAttention(input: AttentionInput): AttentionItem[] {
           `${e.name}: ${guests(d.yesWithoutMeal)} still without a meal`,
           `The reply date has passed and ${d.yesWithoutMeal} attending ${d.yesWithoutMeal === 1 ? "guest hasn't" : "guests haven't"} chosen a meal.`,
           "Ask them for their choice, or record it for them on the invitations page.",
-          `guests/invitations#event-${e.id}`,
+          `guests/invitations?tab=event-${e.id}`,
           "Open meal choices",
           String(d.yesWithoutMeal),
         );
@@ -240,7 +240,7 @@ export function computeAttention(input: AttentionInput): AttentionItem[] {
           `${e.name}: ${guests(d.needSeat)} without a seat`,
           `You finalized the seating plan, and ${d.needSeat} attending ${d.needSeat === 1 ? "guest has" : "guests have"} no seat on it.`,
           "Give them a seat on the plan, then finalize it again.",
-          `seating/${e.id}`,
+          `${eventPath(e.id)}/seating`,
           "Open the seating plan",
           String(d.needSeat),
         );
@@ -259,7 +259,7 @@ export function computeAttention(input: AttentionInput): AttentionItem[] {
         detail: `${s.occurrences === 1 ? "A guest lost their seat" : `${s.occurrences} guests lost their seats`} after you finalized the seating plan (a decline, a removal or an unlinked invitation).`,
         touches: TOUCHES.seats_released,
         fix: "Review the plan, then finalize it again. That closes this by itself.",
-        path: `seating/${s.eventId}`,
+        path: `${eventPath(s.eventId)}/seating`,
         cta: "Open the seating plan",
         fingerprint: String(s.occurrences),
         storedId: s.id,

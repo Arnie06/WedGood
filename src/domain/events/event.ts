@@ -112,6 +112,17 @@ export function effectiveEventZone(own: string | null | undefined, weddingZone: 
 }
 
 /** Long date for a date-only value, or null when the event has no date. Time zone free. */
+/** "Dec 26, 2027": the compact form for table cells. Null when there is no valid date. */
+export function formatEventDateShort(localDate: string | null): string | null {
+  if (!localDate || !isDateOnly(localDate)) return null;
+  return new Date(`${localDate}T00:00:00Z`).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export function formatEventDate(localDate: string | null): string | null {
   if (!localDate || !isDateOnly(localDate)) return null;
   return new Date(`${localDate}T00:00:00Z`).toLocaleDateString("en-US", {

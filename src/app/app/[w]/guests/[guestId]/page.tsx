@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -60,13 +61,13 @@ export default async function GuestPage({
 
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-2">
+      <header className="workspace-page-summary space-y-2">
         <p className="text-body-md">
           <Link href={`${base}/guests`} className={`${link} inline-flex min-h-11 items-center`}>
             Back to the guest list
           </Link>
         </p>
-        <h1 className="font-serif text-headline-mobile break-words md:text-headline-lg">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           {guest.fullName}
         </h1>
         {guest.archived && <Badge tone="pending">Archived</Badge>}
@@ -112,36 +113,60 @@ export default async function GuestPage({
           ) : (
             <div className="space-y-4">
               <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                {[
-                  ["Household", household?.name ?? "None"],
+                {(
                   [
-                    "Adult or child",
-                    guest.ageGroup === "adult"
-                      ? "Adult"
-                      : guest.ageGroup === "child"
-                        ? "Child"
-                        : "Not set",
-                  ],
-                  ["Email", guest.email ?? "Not set"],
-                  ["Phone", guest.phone ?? "Not set"],
-                  ["Tags", guest.tags.length > 0 ? guest.tags.join(", ") : "None"],
-                  ...(canSeePrivate
-                    ? [
-                        ["Dietary needs (your notes)", details.dietary ?? "None noted"],
-                        ...(details.guestDietary
-                          ? [["Dietary needs (from the guest)", details.guestDietary]]
-                          : []),
-                        ["Accessibility needs (your notes)", details.accessibility ?? "None noted"],
-                        ...(details.guestAccessibility
-                          ? [["Accessibility needs (from the guest)", details.guestAccessibility]]
-                          : []),
-                        ["Private notes", details.notes ?? "None"],
-                      ]
-                    : []),
-                ].map(([label, value]) => (
+                    ["Household", household?.name ?? "None"],
+                    [
+                      "Adult or child",
+                      guest.ageGroup === "adult"
+                        ? "Adult"
+                        : guest.ageGroup === "child"
+                          ? "Child"
+                          : "Not set",
+                    ],
+                    ["Email", guest.email ?? "Not set"],
+                    ["Phone", guest.phone ?? "Not set"],
+                    ["Tags", guest.tags.length > 0 ? guest.tags.join(", ") : "None"],
+                    ...(canSeePrivate
+                      ? [
+                          [
+                            "Dietary needs (your notes)",
+                            details.dietary ?? "None noted",
+                            true,
+                          ] as const,
+                          ...(details.guestDietary
+                            ? [
+                                [
+                                  "Dietary needs (from the guest)",
+                                  details.guestDietary,
+                                  true,
+                                ] as const,
+                              ]
+                            : []),
+                          [
+                            "Accessibility needs (your notes)",
+                            details.accessibility ?? "None noted",
+                            true,
+                          ] as const,
+                          ...(details.guestAccessibility
+                            ? [
+                                [
+                                  "Accessibility needs (from the guest)",
+                                  details.guestAccessibility,
+                                  true,
+                                ] as const,
+                              ]
+                            : []),
+                          ["Private notes", details.notes ?? "None", true] as const,
+                        ]
+                      : []),
+                  ] satisfies ReadonlyArray<readonly [string, string, boolean?]>
+                ).map(([label, value, rich]) => (
                   <div key={label} className="min-w-0">
                     <dt className="text-label-lg text-ink-muted">{label}</dt>
-                    <dd className="text-body-lg break-words">{value}</dd>
+                    <dd className="text-body-lg break-words">
+                      {rich ? <RichNoteContent value={value} /> : value}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -183,6 +208,12 @@ export default async function GuestPage({
                 ))}
                 .
               </p>
+            )}
+            {canSeePrivate && household.notes && (
+              <RichNoteContent
+                value={household.notes}
+                className="mt-3 text-body-md text-ink-muted"
+              />
             )}
             <div className="mt-4">
               <TrayButton
@@ -251,24 +282,27 @@ export default async function GuestPage({
         )}
       </section>
 
-      <section aria-labelledby="archive" className="border-t border-border-hairline pt-6">
-        <h2 id="archive" className="sr-only">
-          {guest.archived ? "Restore" : "Archive"}
-        </h2>
-        <TrayButton
-          label={guest.archived ? "Restore this guest" : "Archive this guest"}
-          variant="outline"
-          title={guest.archived ? "Restore this guest" : "Archive this guest"}
-        >
-          <ArchiveGuestForm
-            workspaceId={wid}
-            guestId={guest.id}
-            version={guest.version}
-            archived={guest.archived}
-            name={guest.fullName}
-          />
-        </TrayButton>
-      </section>
+      {/* Removing is beside Save in Edit guest; restoring an archived guest stays here. */}
+      {guest.archived && (
+        <section aria-labelledby="archive" className="border-t border-border-hairline pt-6">
+          <h2 id="archive" className="sr-only">
+            {guest.archived ? "Restore" : "Archive"}
+          </h2>
+          <TrayButton
+            label={guest.archived ? "Restore this guest" : "Archive this guest"}
+            variant="outline"
+            title={guest.archived ? "Restore this guest" : "Archive this guest"}
+          >
+            <ArchiveGuestForm
+              workspaceId={wid}
+              guestId={guest.id}
+              version={guest.version}
+              archived={guest.archived}
+              name={guest.fullName}
+            />
+          </TrayButton>
+        </section>
+      )}
     </div>
   );
 }

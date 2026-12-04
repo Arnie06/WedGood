@@ -148,13 +148,20 @@ test("book, pay, refund: T03/T04 figures, forecast counts the booking once", asy
 
   // The vendor shows as booked, and the budget counts the booking once.
   await page.goto(`${base}/discover/${candidate}`);
-  await expect(page.getByText("Booked.")).toBeVisible();
+  await expect(page.getByText("Booked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "See the booking and payments" })).toBeVisible();
   await page.goto(`${base}/plan/budget`);
   await expect(figure(page, "Forecast")).toHaveText("$10,000.00");
   await expect(figure(page, "Committed and paid")).toHaveText("$10,000.00 · $2,000.00");
   await expect(page.getByText("Booked", { exact: true })).toBeVisible();
   await page.goto(`${base}/plan/budget/bookings`);
-  await expect(page.getByText(/Paid \$2,000\.00 · Owed \$8,000\.00/)).toBeVisible();
+  const booking = page.getByTestId("bookings-collection").getByRole("listitem").first();
+  await expect(booking.getByRole("definition")).toContainText(["$2,000.00", "$8,000.00"]);
+  await page.goto(`${base}/money`);
+  const overview = page.getByRole("list", { name: "Planning overview" });
+  await expect(overview.getByText("$10,000.00")).toBeVisible();
+  await expect(overview.getByText("$2,000.00")).toBeVisible();
+  await expect(overview.getByText("$8,000.00")).toBeVisible();
 });
 
 test("an unconfirmed or unbalanced booking is refused with the input kept, and records nothing", async ({

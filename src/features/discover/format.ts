@@ -1,6 +1,5 @@
 import type { PriceBasis } from "@/domain/candidates/categories";
 import { formatMinor } from "@/domain/money/money";
-import { shortDate } from "@/features/plan/format";
 
 /** "$8,500 for the whole event" or "$95 per guest"; null when no price is known. Never "$0". */
 export function priceLabel(
@@ -13,10 +12,7 @@ export function priceLabel(
   return basis === "per_guest" ? `${amount} per guest` : `${amount} for the whole event`;
 }
 
-/** Truthful provenance: everything here was typed in by the couple. */
-export function sourceLabel(sourceUrl: string | null, checkedOn: string | null): string {
-  if (sourceUrl === null) return "Entered by you · no source link";
-  return checkedOn
-    ? `Entered by you · source last checked ${shortDate(checkedOn)}`
-    : "Entered by you · source not checked yet";
+/** "Truckee, ca" -> "Truckee, CA": a trailing two-letter state is shown uppercase; nothing else changes. */
+export function displayLocation(location: string): string {
+  return location.replace(/,\s*([a-z]{2})$/i, (_, state: string) => `, ${state.toUpperCase()}`);
 }

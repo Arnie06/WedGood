@@ -35,6 +35,8 @@ const FIELDS: SettingsField[] = [
   "targetBudget",
   "targetGuestCount",
   "location",
+  "partnerOneName",
+  "partnerTwoName",
 ];
 
 function readFields(form: FormData): Partial<Record<SettingsField, string>> {
@@ -59,6 +61,8 @@ function rpcArgs(s: Extract<ReturnType<typeof parseSettingsInput>, { ok: true }>
     ...(s.targetBudgetMinor !== null && { p_target_budget_minor: s.targetBudgetMinor }),
     ...(s.targetGuestCount !== null && { p_target_guest_count: s.targetGuestCount }),
     ...(s.location !== null && { p_location: s.location }),
+    ...(s.partnerOneName !== null && { p_partner_one_name: s.partnerOneName }),
+    ...(s.partnerTwoName !== null && { p_partner_two_name: s.partnerTwoName }),
   };
 }
 
@@ -206,6 +210,8 @@ export async function quickSetTarget(
     timezone: current.timezone,
     baseCurrency: current.baseCurrency,
     location: current.location ?? "",
+    partnerOneName: current.partnerOneName ?? "",
+    partnerTwoName: current.partnerTwoName ?? "",
     targetBudget: minorToMajorInput(current.targetBudgetMinor, current.baseCurrency),
     targetGuestCount: current.targetGuestCount === null ? "" : String(current.targetGuestCount),
     [field]: value,

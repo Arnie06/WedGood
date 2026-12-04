@@ -149,7 +149,7 @@ test("assign vendors from the event, then see them on the vendor, the agenda pic
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/vendors`);
 
   await expect(page.getByTestId("vendors-empty")).toContainText("No vendors assigned yet.");
   await page.getByRole("button", { name: "Assign vendors" }).click();
@@ -181,7 +181,7 @@ test("assign vendors from the event, then see them on the vendor, the agenda pic
   await expect(list).not.toContainText("Good Notes");
 
   // The vendor's own page says where it works.
-  await page.goto(`/app/${f.w}/discover/${f.lens}`);
+  await page.goto(`/app/${f.w}/discover/${f.lens}?tab=events`);
   const works = page.getByTestId("works-at-events");
   await expect(works).toContainText("Reception");
   await expect(works).not.toContainText("Ceremony");
@@ -282,15 +282,25 @@ test("an archived or passed vendor stays visible with its state, and can be remo
       p_vendor: f.notes,
     }),
   );
-  await adminClient().from("candidates").update({ stage: "declined" }).eq("id", f.lens);
-  await adminClient()
-    .from("candidates")
-    .update({ archived_at: new Date().toISOString() })
-    .eq("id", f.notes);
+  await rpc(
+    f.owner.client.rpc("set_candidate_stage", {
+      p_wedding: f.w,
+      p_candidate: f.lens,
+      p_expected_version: 1,
+      p_stage: "declined",
+    }),
+  );
+  await rpc(
+    f.owner.client.rpc("archive_candidate", {
+      p_wedding: f.w,
+      p_candidate: f.notes,
+      p_expected_version: 1,
+    }),
+  );
 
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/vendors`);
   const list = page.getByTestId("event-vendors");
   await expect(list).toContainText("Lens Co (passed)");
   await expect(list).toContainText("Good Notes (archived)");
@@ -306,7 +316,7 @@ test("an archived or passed vendor stays visible with its state, and can be remo
   await expect(picker.locator("option:checked")).toHaveText("Good Notes (archived)");
 
   // Clear the archived one from the event; the passed one cannot be added again once removed.
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/vendors`);
   await page.getByRole("button", { name: "Change vendors" }).click();
   const dialog = page.getByRole("dialog", { name: /Who works at Reception/ });
   await expect(dialog.getByLabel(/Good Notes \(archived\)/)).toBeChecked();
@@ -334,10 +344,10 @@ test("a viewer sees who works at an event but cannot change it", async ({ page }
   const viewer = await join(f.owner, f.w, "viewer", "ev-viewer-member");
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInViaUi(page, viewer);
-  await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.reception}/vendors`);
   await expect(page.getByTestId("event-vendors")).toContainText("Lens Co");
   await expect(page.getByRole("button", { name: /Assign vendors|Change vendors/ })).toHaveCount(0);
-  await page.goto(`/app/${f.w}/discover/${f.lens}`);
+  await page.goto(`/app/${f.w}/discover/${f.lens}?tab=events`);
   await expect(page.getByTestId("works-at-events")).toContainText("Reception");
   await expect(page.getByRole("button", { name: "Choose events" })).toHaveCount(0);
 });
@@ -358,7 +368,7 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, path] of [
-      ["event-vendors", `/app/${f.w}/plan/events/${f.reception}`],
+      ["event-vendors", `/app/${f.w}/plan/events/${f.reception}/vendors`],
       ["vendor-works-at", `/app/${f.w}/discover/${f.lens}`],
       ["handoff-vendors", `/app/${f.w}/plan/day-of/${f.reception}/handoff`],
     ] as const) {
@@ -377,7 +387,7 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
         fullPage: true,
       });
     }
-    await page.goto(`/app/${f.w}/plan/events/${f.reception}`);
+    await page.goto(`/app/${f.w}/plan/events/${f.reception}/vendors`);
     await page.getByRole("button", { name: "Change vendors" }).click();
     const dialog = page.getByRole("dialog", { name: /Who works at Reception/ });
     await dialog.getByLabel(/Good Notes/).check();

@@ -1,8 +1,10 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { useTrayActionState } from "@/components/ui/tray";
+import { CollectionCategoryField } from "@/components/ui/collection-category-field";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { TextAreaField } from "@/components/ui/text-area-field";
@@ -102,15 +104,19 @@ function RightsSelect({ value, error }: { value: string; error?: string | undefi
 }
 
 // ---------------------------------------------------------------- boards
-export function NewBoardForm({ workspaceId }: { workspaceId: string }) {
+export function NewBoardForm({
+  workspaceId,
+  categories,
+}: {
+  workspaceId: string;
+  categories: string[];
+}) {
   const router = useRouter();
   const attempt = useAttemptKey();
-  const [created, setCreated] = useState(0);
-  const [state, formAction, pending] = useActionState(
+  const [state, formAction, pending] = useTrayActionState(
     async (prev: DesignActionState, form: FormData) => {
       const next = await createBoard(prev, form);
       if (next.status === "ok" && next.id) {
-        setCreated((n) => n + 1);
         router.push(`/app/${workspaceId}/design/${next.id}`);
       }
       attempt.next();
@@ -121,7 +127,7 @@ export function NewBoardForm({ workspaceId }: { workspaceId: string }) {
   const echoed = state.status === "error" ? state.values : undefined;
   const errors = state.status === "error" ? state.fieldErrors : {};
   return (
-    <form action={formAction} className="space-y-4" noValidate key={created}>
+    <form action={formAction} className="space-y-4" noValidate>
       <Hidden values={{ workspaceId, idempotencyKey: attempt.key }} />
       <TextField
         label="Board name"
@@ -133,8 +139,14 @@ export function NewBoardForm({ workspaceId }: { workspaceId: string }) {
         defaultValue={echoed?.title ?? ""}
         error={errors.title}
       />
+      <CollectionCategoryField
+        value={echoed?.collectionCategory ?? ""}
+        suggestions={categories}
+        examples="Ceremony, Reception or Attire"
+        error={errors.collectionCategory}
+      />
       <TextAreaField
-        label="What is it for? (optional)"
+        label="Description (optional)"
         name="description"
         maxLength={1000}
         defaultValue={echoed?.description ?? ""}
@@ -163,6 +175,10 @@ export function EditBoardForm({
   title,
   description,
   palette,
+  category,
+  categories,
+  coverItemId,
+  images,
 }: {
   workspaceId: string;
   boardId: string;
@@ -170,6 +186,10 @@ export function EditBoardForm({
   title: string;
   description: string;
   palette: string;
+  category: string;
+  categories: string[];
+  coverItemId: string;
+  images: { id: string; title: string }[];
 }) {
   const [state, formAction, pending] = useTrayActionState(updateBoard, idle);
   const echoed = state.status === "error" ? state.values : undefined;
@@ -186,6 +206,27 @@ export function EditBoardForm({
         defaultValue={echoed?.title ?? title}
         error={errors.title}
       />
+      <CollectionCategoryField
+        value={echoed?.collectionCategory ?? category}
+        suggestions={categories}
+        examples="Ceremony, Reception or Attire"
+        error={errors.collectionCategory}
+      />
+      {images.length > 0 && (
+        <SelectField
+          label="Cover photo"
+          name="coverItemId"
+          defaultValue={echoed?.coverItemId ?? coverItemId}
+          error={errors.coverItemId}
+        >
+          <option value="">Use first photo</option>
+          {images.map((image) => (
+            <option key={image.id} value={image.id}>
+              {image.title}
+            </option>
+          ))}
+        </SelectField>
+      )}
       <TextAreaField
         label="Description"
         name="description"
@@ -257,7 +298,7 @@ export function AddItemForm({
 }) {
   const attempt = useAttemptKey();
   const [reset, setReset] = useState(0);
-  const [state, formAction, pending] = useActionState(
+  const [state, formAction, pending] = useTrayActionState(
     async (prev: DesignActionState, form: FormData) => {
       const next = await addItem(prev, form);
       if (next.status === "ok") setReset((n) => n + 1);
@@ -294,7 +335,7 @@ export function AddItemForm({
         defaultValue={echoed?.title ?? ""}
         error={errors.title}
       />
-      <TextAreaField
+      <RichNoteField
         label={kind === "link" ? "Why you saved it (optional)" : "Note (optional)"}
         name="note"
         maxLength={1000}
@@ -323,7 +364,7 @@ export function UploadImageForm({
 }) {
   const attempt = useAttemptKey();
   const [reset, setReset] = useState(0);
-  const [state, formAction, pending] = useActionState(
+  const [state, formAction, pending] = useTrayActionState(
     async (prev: DesignActionState, form: FormData) => {
       const next = await uploadImage(prev, form);
       if (next.status === "ok") setReset((n) => n + 1);
@@ -355,7 +396,7 @@ export function UploadImageForm({
         defaultValue={echoed?.title ?? ""}
         error={errors.title}
       />
-      <TextAreaField
+      <RichNoteField
         label="Note (optional)"
         name="note"
         maxLength={1000}
@@ -502,7 +543,7 @@ export function EditItemForm({
         defaultValue={echoed?.title ?? item.title}
         error={errors.title}
       />
-      <TextAreaField
+      <RichNoteField
         label="Note"
         name="note"
         maxLength={1000}

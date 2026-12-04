@@ -117,6 +117,15 @@ async function seed(owner: TestUser) {
   return { w, event, answer, memberOf };
 }
 
+/** Opens one of the chart's section tabs; each shows only its own content. */
+async function openTab(page: Page, name: string) {
+  const tab = page
+    .getByRole("navigation", { name: "Chart sections" })
+    .getByRole("link", { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+}
+
 test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after a decline", async ({
   page,
 }) => {
@@ -124,19 +133,51 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   const { w, event, answer } = await seed(owner);
   await signInViaUi(page, owner);
 
-  // Entry points: the guest list links to seating, the index lists the event.
-  await page.goto(`/app/${w}/guests`);
-  await page.getByRole("link", { name: "Seating", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Seating" })).toBeVisible();
-  await expect(page.getByText(/3 attending/)).toBeVisible();
-  await page.getByRole("link", { name: /Open the seating plan/ }).click();
+  const base = `/app/${w}`;
+  const eventPath = `${base}/plan/events/${event}`;
+  const chartPath = `${eventPath}/seating`;
+  const legacyChart = `${base}/seating/${event}`;
 
-  await expect(page.getByText("No seating plan yet.")).toBeVisible();
+  // The aggregate only lists created charts. Start this chart from its event.
+  await page.goto(`${base}/seating`);
+  await expect(page.getByRole("heading", { name: "No seating charts yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open the seating plan/ })).toHaveCount(0);
+  // Events without a chart are listed with a way to start one.
+  await expect(
+    page
+      .getByTestId("events-without-seating")
+      .getByRole("link", { name: "Start a seating chart for Reception" }),
+  ).toHaveAttribute("href", chartPath);
+  // The event's Seating tab offers to start one.
+  await page.goto(chartPath);
+  await expect(page.getByTestId("seating-empty")).toContainText("No seating chart for");
   await page.getByRole("button", { name: "Start the seating plan" }).click();
+  await expect(page).toHaveURL(chartPath);
+  await page.getByRole("link", { name: "All seating charts" }).click();
+  // A new chart has no tables yet, so the card asks for them first.
+  await expect(page.getByTestId("seating-index")).toContainText("Add tables");
+  await expect(page.getByTestId("seating-progress")).toContainText("No tables yet");
+
+  const chart = page.getByRole("link", { name: "Open the seating plan for Reception" });
+  await expect(chart).toHaveAttribute("href", chartPath);
+  await chart.click();
+  await expect(page).toHaveURL(chartPath);
+  const breadcrumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(breadcrumbs.getByRole("link", { name: "Event details" })).toHaveAttribute(
+    "href",
+    eventPath,
+  );
+  await expect(breadcrumbs.getByText("Seating plan")).toHaveAttribute("aria-current", "page");
+  await openTab(page, "Guests to seat");
   await expect(page.getByRole("heading", { name: "Guests to seat (3)" })).toBeVisible();
-  // The floor plan is the default view; this flow works through the list of tables.
-  await page.getByRole("link", { name: "List", exact: true }).click();
-  await expect(page).toHaveURL(/view=list/);
+
+  // The existing chart bookmark retains the requested list view.
+  await page.goto(`${legacyChart}?view=list`);
+  await expect(page).toHaveURL(`${chartPath}?view=list`);
+  await expect(page.getByRole("link", { name: "List", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 
   // The declined guest is never offered a seat.
   await expect(page.getByText("Di Example")).toHaveCount(0);
@@ -167,6 +208,7 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   // The tray gives focus back to its button as it finishes closing; wait for that before typing.
   await expect(tray).toBeHidden();
 
+  await openTab(page, "Guests to seat");
   // Seat with the keyboard only: focus the select, choose by typing, tab to the button, press it.
   const ada = page
     .getByRole("listitem")
@@ -198,9 +240,11 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   await cy.getByLabel("Table for Cy Example").selectOption({ label: "Table 2 (1 open)" });
   await cy.getByRole("button", { name: "Seat Cy Example" }).click();
   await expect(page.getByText("Everyone who is attending has a seat.")).toBeVisible();
+  await openTab(page, "Tables");
   await expect(page.getByText("Table 1").first()).toBeVisible();
   await expect(page.getByText("2 of 2 seats")).toBeVisible();
 
+  await openTab(page, "Meals and exports");
   // Meal report: counted once each, with the missing choice called out.
   const meals = page.getByRole("table", { name: "Meal choices of guests who are attending" });
   await expect(meals.getByRole("row", { name: /Chicken\s+2/ })).toBeVisible();
@@ -209,6 +253,7 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   await expect(page.getByText("1 guest hasn't chosen a meal yet.")).toBeVisible();
 
   // Finalize, then a decline makes it out of date and removes the seat.
+  await openTab(page, "Final plan");
   await expect(page.getByText("Not finalized.")).toBeVisible();
   await page.getByRole("button", { name: "Finalize this plan" }).click();
   await expect(page.getByText(/The plan hasn.t changed since/)).toBeVisible();
@@ -216,14 +261,19 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   await page.reload();
   await expect(page.getByText("Out of date")).toBeVisible();
   await expect(page.getByText("Ada Example")).toHaveCount(0);
+  await openTab(page, "Guests to seat");
   await expect(page.getByRole("heading", { name: "Guests to seat (0)" })).toBeVisible();
+  await openTab(page, "Final plan");
   await expect(page.getByText("The frozen copy had 3 attending and 3 seated.")).toBeVisible();
   await page.getByRole("button", { name: "Finalize again" }).click();
   await expect(page.getByText(/The plan hasn.t changed since/)).toBeVisible();
 
+  await openTab(page, "Tables");
   // Move and remove, and shrinking a full table is refused with an explanation.
   await page.getByRole("button", { name: "Remove Bo Example from the table" }).click();
+  await openTab(page, "Guests to seat");
   await expect(page.getByRole("heading", { name: "Guests to seat (1)" })).toBeVisible();
+  await openTab(page, "Tables");
   await page.getByRole("button", { name: "Details and edit for Table 2" }).click();
   await tray.getByLabel("Seats").fill("1");
   await tray.getByRole("button", { name: "Save Table 2" }).click();
@@ -231,16 +281,14 @@ test("owner builds a plan: tables, capacity, queue, meals, finalize, stale after
   await expect(page.getByText(/1 of 1 seats/)).toBeVisible();
 
   // CSV downloads carry names, tables and meals only, behind the same session.
-  const res = await page.request.get(`/app/${w}/seating/${event}/export?view=seating`);
+  const res = await page.request.get(`/app/${w}/plan/events/${event}/seating/export?view=seating`);
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toContain("text/csv");
   expect(res.headers()["cache-control"]).toBe("no-store");
   const csv = await res.text();
   expect(csv).toContain("Cy Example");
   expect(csv).not.toContain("Ada Example,Seated");
-  const mealsCsv = await (
-    await page.request.get(`/app/${w}/seating/${event}/export?view=meals`)
-  ).text();
+  const mealsCsv = await (await page.request.get(`${legacyChart}/export?view=meals`)).text();
   expect(mealsCsv).toContain("Total attending,2");
 });
 
@@ -282,7 +330,7 @@ test("table and guest trays show answers, notes and captain; a household seats t
     });
   }
   await signInViaUi(page, owner);
-  await page.goto(`/app/${w}/seating/${event}?view=list`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating?view=list&tab=queue`);
 
   // The three attending guests share an invitation, so they can be seated together. Small is too small.
   const group = page
@@ -292,6 +340,7 @@ test("table and guest trays show answers, notes and captain; a household seats t
   await group.getByLabel(/^Table/).selectOption({ label: "Garden (3 open)" });
   await group.getByRole("button", { name: /^Seat together/ }).click();
   await expect(page.getByRole("heading", { name: "Guests to seat (0)" })).toBeVisible();
+  await openTab(page, "Tables");
   await expect(page.getByText("3 of 3 seats (full)")).toBeVisible();
 
   // Tap the table: answers, dietary notes and a captain.
@@ -321,7 +370,7 @@ test("table and guest trays show answers, notes and captain; a household seats t
 
   // Downloads never include private notes.
   const csv = await (
-    await page.request.get(`/app/${w}/seating/${event}/export?view=seating`)
+    await page.request.get(`/app/${w}/plan/events/${event}/seating/export?view=seating`)
   ).text();
   expect(csv).not.toContain("Vegetarian");
 
@@ -343,7 +392,7 @@ test("table and guest trays show answers, notes and captain; a household seats t
   };
   for (const doc of ["table-list", "cards"]) {
     const res = await page.request.get(
-      `/app/${w}/seating/${event}/export/pdf?doc=${doc}&paper=letter&meals=1`,
+      `/app/${w}/plan/events/${event}/seating/export/pdf?doc=${doc}&paper=letter&meals=1`,
     );
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toBe("application/pdf");
@@ -357,10 +406,13 @@ test("table and guest trays show answers, notes and captain; a household seats t
     expect(body).not.toContain("Vegetarian");
   }
   expect(
-    (await page.request.get(`/app/${w}/seating/${event}/export/pdf?paper=legal`)).status(),
+    (
+      await page.request.get(`/app/${w}/plan/events/${event}/seating/export/pdf?paper=legal`)
+    ).status(),
   ).toBe(400);
 
   // The Print form downloads the chosen document.
+  await openTab(page, "Meals and exports");
   await page.getByLabel("Document").selectOption("cards");
   await page.getByLabel("Paper").selectOption("letter");
   const [download] = await Promise.all([
@@ -378,18 +430,20 @@ test("outsiders and signed-out visitors cannot reach a plan or its exports", asy
   const { w, event } = await seed(owner);
   const stranger = await appUser("seat-stranger");
   await signInViaUi(page, stranger);
-  expect((await page.goto(`/app/${w}/seating/${event}`))?.status()).toBe(404);
-  expect((await page.request.get(`/app/${w}/seating/${event}/export?view=seating`)).status()).toBe(
-    404,
-  );
-  expect((await page.request.get(`/app/${w}/seating/${event}/export/pdf`)).status()).toBe(404);
+  expect((await page.goto(`/app/${w}/plan/events/${event}/seating`))?.status()).toBe(404);
+  expect(
+    (await page.request.get(`/app/${w}/plan/events/${event}/seating/export?view=seating`)).status(),
+  ).toBe(404);
+  expect(
+    (await page.request.get(`/app/${w}/plan/events/${event}/seating/export/pdf`)).status(),
+  ).toBe(404);
   const anon = await browser.newContext();
-  const res = await anon.request.get(`/app/${w}/seating/${event}/export?view=seating`, {
+  const res = await anon.request.get(`/app/${w}/plan/events/${event}/seating/export?view=seating`, {
     maxRedirects: 0,
   });
   expect(res.status()).not.toBe(200);
   expect(await res.text()).not.toContain("Example");
-  const pdfRes = await anon.request.get(`/app/${w}/seating/${event}/export/pdf`, {
+  const pdfRes = await anon.request.get(`/app/${w}/plan/events/${event}/seating/export/pdf`, {
     maxRedirects: 0,
   });
   expect(pdfRes.status()).not.toBe(200);
@@ -431,12 +485,16 @@ test("seating pages pass axe and do not overflow at 320 and 1280", async ({ page
     await page.setViewportSize({ width, height: 900 });
     for (const [name, path] of [
       ["seating-index", `/app/${w}/seating`],
-      ["seating", `/app/${w}/seating/${event}`],
-      ["seating-list", `/app/${w}/seating/${event}?view=list`],
+      ["seating", `/app/${w}/plan/events/${event}/seating`],
+      ["seating-list", `/app/${w}/plan/events/${event}/seating?view=list`],
+      ["seating-queue", `/app/${w}/plan/events/${event}/seating?tab=queue`],
+      ["seating-meals", `/app/${w}/plan/events/${event}/seating?tab=meals`],
+      ["seating-final", `/app/${w}/plan/events/${event}/seating?tab=final`],
+      ["seating-options", `/app/${w}/plan/events/${event}/seating?tab=options`],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      for (const s of await page.locator("summary").all()) await s.click();
+      for (const s of await page.locator("summary:visible").all()) await s.click();
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
@@ -455,13 +513,29 @@ test("seating pages pass axe and do not overflow at 320 and 1280", async ({ page
     for (const [name, path, trigger] of [
       [
         "seating-table-tray",
-        `/app/${w}/seating/${event}?view=list`,
+        `/app/${w}/plan/events/${event}/seating?view=list`,
         "Details and edit for Head table",
       ],
-      ["seating-guest-tray", `/app/${w}/seating/${event}?view=list`, "Ada Example details"],
-      ["seating-floor-table-card", `/app/${w}/seating/${event}`, /^Head table, 0 of 2 seats/],
-      ["seating-floor-table-tray", `/app/${w}/seating/${event}`, /^Head table, 0 of 2 seats/],
-      ["seating-floor-item-tray", `/app/${w}/seating/${event}`, /^Dance floor, room item/],
+      [
+        "seating-guest-tray",
+        `/app/${w}/plan/events/${event}/seating?view=list&tab=queue`,
+        "Ada Example details",
+      ],
+      [
+        "seating-floor-table-card",
+        `/app/${w}/plan/events/${event}/seating`,
+        /^Head table, 0 of 2 seats/,
+      ],
+      [
+        "seating-floor-table-tray",
+        `/app/${w}/plan/events/${event}/seating`,
+        /^Head table, 0 of 2 seats/,
+      ],
+      [
+        "seating-floor-item-tray",
+        `/app/${w}/plan/events/${event}/seating`,
+        /^Dance floor, room item/,
+      ],
     ] as const) {
       await page.goto(path);
       if (name === "seating-floor-table-tray") {
@@ -524,7 +598,7 @@ test("floor plan: drag and keyboard move, zoom, trays, room items, list fallback
   };
   await signInViaUi(page, owner);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
 
   // Unplaced tables open on a tidy layout, with the honest "not to scale" note, and nothing is saved yet.
   const plan = page.getByTestId("floor-plan");
@@ -659,7 +733,7 @@ test("floor plan: drag and keyboard move, zoom, trays, room items, list fallback
 
   // A phone: the plan scrolls inside its frame, tables stay tappable, the page never scrolls sideways.
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
   const small = (await page
     .getByRole("button", { name: /^Garden, \d+ of \d+ seats/ })
     .boundingBox())!;
@@ -729,7 +803,7 @@ test("numbered seats: chips on the plan and in the tray, number, swap, move and 
 
   await signInViaUi(page, owner);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
   const plan = page.getByTestId("floor-plan");
   await expect(plan).toHaveAttribute("data-hydrated", "true");
 
@@ -797,6 +871,7 @@ test("numbered seats: chips on the plan and in the tray, number, swap, move and 
   await expect(tray).toBeHidden();
   await page.reload();
   await expect(plan).toHaveAttribute("data-hydrated", "true");
+  await openTab(page, "Final plan");
   await page.getByRole("button", { name: "Finalize this plan" }).click();
   await expect(page.getByText(/Finalized/).first()).toBeVisible();
   const { data: frozen } = await owner.client
@@ -809,6 +884,7 @@ test("numbered seats: chips on the plan and in the tray, number, swap, move and 
   ).tables[0]!.guests.map((g) => `${g.name}:${g.seat}`);
   expect(frozenSeats.sort()).toEqual(["Ada Example:1", "Bo Example:2", "Cy Example:3"]);
 
+  await openTab(page, "Tables");
   // At 320 the tray still works without sideways scrolling.
   await page.setViewportSize({ width: 320, height: 700 });
   await openTableTray(page, page.getByRole("button", { name: /^Garden, 3 of 4 seats/ }));
@@ -863,7 +939,7 @@ test("floor plan cards: tap a table or seat for a card beside it, hover names a 
 
   await signInViaUi(page, owner);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
   const plan = page.getByTestId("floor-plan");
   await expect(plan).toHaveAttribute("data-hydrated", "true");
   const gardenTable = page.getByRole("button", { name: /^Garden, 3 of 4 seats/ });
@@ -989,7 +1065,7 @@ test("floor plan cards: tap a table or seat for a card beside it, hover names a 
   await card.getByRole("link", { name: /^Ada Example/ }).click();
   await page.waitForURL(`**/app/${w}/guests/${adaId}`);
   await expect(page.getByRole("heading", { level: 1, name: "Ada Example" })).toBeVisible();
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
   await expect(plan).toHaveAttribute("data-hydrated", "true");
   // An empty seat has no guest, so no link.
   await seatButton(4).click();
@@ -998,7 +1074,7 @@ test("floor plan cards: tap a table or seat for a card beside it, hover names a 
 
   // A phone: the card stays on screen, its buttons are comfortable targets, nothing scrolls sideways.
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(`/app/${w}/seating/${event}`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating`);
   await expect(plan).toHaveAttribute("data-hydrated", "true");
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.getByRole("button", { name: "Zoom in" }).click(); // 200%: bigger seat targets
@@ -1058,7 +1134,7 @@ test("suggested seating: review, infeasible groups reported, refused after a cha
   // Ada, Bo and Cy are attending and share an invitation; the only table seats two.
   await addTable("Small", 2);
   await signInViaUi(page, owner);
-  await page.goto(`/app/${w}/seating/${event}?view=list`);
+  await page.goto(`/app/${w}/plan/events/${event}/seating?view=list&tab=queue`);
   const tray = page.getByRole("dialog");
   await page.getByRole("button", { name: "Suggest seating" }).click();
   await expect(tray.getByText("No one can be seated this way right now.")).toBeVisible();

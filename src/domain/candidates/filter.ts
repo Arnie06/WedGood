@@ -1,3 +1,4 @@
+import { plainNote } from "@/domain/notes/rich-notes";
 import type { CandidateKind, PriceBasis } from "./categories";
 
 /** The fields filtering needs; the full record carries more. */
@@ -6,6 +7,8 @@ export type FilterableCandidate = {
   category: string;
   name: string;
   location: string | null;
+  /** City, county, state, country and region names (ADR-043), when known. */
+  placeText?: string | null | undefined;
   notes: string | null;
   pricingDisplay: string | null;
   priceMinor: number | null;
@@ -65,7 +68,13 @@ export function filterCandidates<T extends FilterableCandidate>(
     if (filters.favoritesOnly && !c.isFavorite) continue;
     if (q !== "") {
       const hay = normalize(
-        [c.name, c.location ?? "", c.notes ?? "", c.pricingDisplay ?? ""].join(" "),
+        [
+          c.name,
+          c.location ?? "",
+          c.placeText ?? "",
+          plainNote(c.notes ?? ""),
+          plainNote(c.pricingDisplay ?? ""),
+        ].join(" "),
       );
       if (!hay.includes(q)) continue;
     }

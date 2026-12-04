@@ -1,16 +1,24 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { useTrayClose } from "@/components/ui/tray";
 import { useToast } from "@/components/ui/toast";
+import { LINK_GROUPS, type LinkOption } from "@/domain/tasks/links";
 import { revealElement } from "@/lib/reveal";
 import { undoTaskCreation, type PlanActionState } from "@/server/plan/actions";
 
-export type TaskFormDefaults = { title: string; notes: string; dueDate: string; assignee: string };
+export type TaskFormDefaults = {
+  title: string;
+  notes: string;
+  dueDate: string;
+  assignee: string;
+  /** `kind:id` of what the task is about, or "" for nothing. */
+  link: string;
+};
 
 type Action = (state: PlanActionState, form: FormData) => Promise<PlanActionState>;
 
@@ -20,6 +28,7 @@ export function TaskForm({
   defaults,
   hidden,
   assignees,
+  links = [],
   submitLabel,
   pendingLabel,
   rotateKey = false,
@@ -30,6 +39,8 @@ export function TaskForm({
   defaults: TaskFormDefaults;
   hidden: Record<string, string>;
   assignees: readonly { userId: string; label: string }[];
+  /** Venues, vendors, events and hotels the task can be about. */
+  links?: readonly LinkOption[];
   submitLabel: string;
   pendingLabel: string;
   /** Creation: a fresh idempotency key after each success so the next task isn't a replay. */
@@ -121,8 +132,9 @@ export function TaskForm({
           ))}
         </SelectField>
       </div>
+      <LinkField options={links} defaultValue={v("link")} error={errors.link} />
       {!compact && (
-        <TextAreaField
+        <RichNoteField
           label="Notes"
           name="notes"
           maxLength={2000}
@@ -141,5 +153,46 @@ export function TaskForm({
         {pending ? pendingLabel : submitLabel}
       </Button>
     </form>
+  );
+}
+
+/** "Related to": one venue, vendor, event or hotel, grouped; "Nothing in particular" by default. */
+function LinkField({
+  options,
+  defaultValue,
+  error,
+}: {
+  options: readonly LinkOption[];
+  defaultValue: string;
+  error?: string | undefined;
+}) {
+  // A chosen record that isn't among the options (still loading, or no longer readable) stays
+  // selected rather than silently becoming "nothing".
+  const missing = defaultValue !== "" && !options.some((o) => o.value === defaultValue);
+  return (
+    <SelectField
+      // Remount when the options arrive so the default can select a newly listed record.
+      key={options.length}
+      label="Related to"
+      hint="Optional. Find it later from that venue, vendor or event, or filter the checklist by it."
+      name="link"
+      defaultValue={defaultValue}
+      error={error}
+    >
+      <option value="">Nothing in particular</option>
+      {missing && <option value={defaultValue}>Current choice</option>}
+      {LINK_GROUPS.map((group) => {
+        const inGroup = options.filter((o) => o.group === group);
+        return inGroup.length === 0 ? null : (
+          <optgroup key={group} label={group}>
+            {inGroup.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </SelectField>
   );
 }

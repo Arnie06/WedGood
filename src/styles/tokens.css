@@ -4,9 +4,16 @@
  * Layer 1, --stitch-*: the original Google Stitch "Vow & Bloom" tokens from
  *   docs/03-DESIGN.md, preserved verbatim. Do not use these directly in UI code.
  * Layer 2, --vb-*: named brand references from the design prose.
+ * Layer 2b, --vbn-*: "Vow & Bloom by candlelight", the dark palette (ADR-041).
+ *   Warm umber surfaces, ivory ink, blush kept as the primary fill, and the
+ *   deep rose, eucalyptus and error colours lifted to light tones so they read
+ *   as text on dark and carry dark labels when filled.
  * Layer 3, semantic aliases (--color-*, --shadow-*): declared once in
  *   @theme and the only values exposed to Tailwind and application code.
- *   Contrast pairs are verified by src/styles/tokens.test.ts.
+ *   Colours are light-dark(light, dark) pairs, resolved where they are used
+ *   from the element's color-scheme, which [data-theme] sets (globals.css).
+ *   So any subtree, such as a guest page preview, can carry its own theme.
+ *   Contrast pairs for both themes are verified by src/styles/tokens.test.ts.
  */
 
 :root {
@@ -66,66 +73,141 @@
   --vb-antique-gold: #d4af37;
   --vb-alabaster: #eae3d9;
   --vb-charcoal: #1b1c1a;
+
+  /* Layer 2b: dark palette, "Vow & Bloom by candlelight" (ADR-041) */
+  --vbn-canvas: #1c1917;
+  --vbn-surface: #26211f;
+  --vbn-surface-sunken: #161312;
+  --vbn-surface-muted: #2f2927;
+  --vbn-ink: #f3ede6;
+  --vbn-ink-muted: #c4b6b1;
+  --vbn-hairline: #3a3330;
+  --vbn-outline: #958688;
+  --vbn-blush-hover: #e29dab;
+  --vbn-blush-pressed: #eaafbb;
+  --vbn-rose: #efbdc7;
+  --vbn-rose-hover: #f5ccd4;
+  --vbn-rose-pressed: #f9dbe0;
+  --vbn-on-rose: #3d1520;
+  --vbn-rose-container: #45262e;
+  --vbn-rose-light: #f2b6c2;
+  --vbn-eucalyptus: #93c2b0;
+  --vbn-eucalyptus-hover: #a7d0c0;
+  --vbn-eucalyptus-pressed: #bcddd0;
+  --vbn-on-eucalyptus: #0e231c;
+  --vbn-eucalyptus-container: #203830;
+  --vbn-eucalyptus-light: #b4dccb;
+  --vbn-gold-container: #3b3015;
+  --vbn-gold-light: #ebd27e;
+  --vbn-info-container: #1e2d3a;
+  --vbn-info-light: #bcd2e6;
+  --vbn-neutral-container: #332d2a;
+  --vbn-neutral-light: #d8cdc8;
+  --vbn-error: #ffb4ab;
+  --vbn-error-container: #4a1f1c;
+  --vbn-on-error-container: #ffdad6;
+  --vbn-pending-light: #f6c6cf;
 }
 
-@theme static {
+@theme static inline {
   /* Disable Tailwind's default palette so only semantic colours exist. */
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
 
   /* Layer 3: semantic aliases, the only colours exposed to application code */
-  --color-canvas: var(--stitch-surface);
-  --color-surface: var(--stitch-surface-container-lowest);
-  --color-surface-sunken: var(--stitch-surface-container-low);
-  --color-surface-muted: var(--stitch-surface-container);
-  --color-ink: var(--stitch-on-surface);
-  --color-ink-muted: var(--stitch-on-surface-variant);
+  --color-canvas: light-dark(var(--stitch-surface), var(--vbn-canvas));
+  --color-surface: light-dark(var(--stitch-surface-container-lowest), var(--vbn-surface));
+  --color-surface-sunken: light-dark(
+    var(--stitch-surface-container-low),
+    var(--vbn-surface-sunken)
+  );
+  --color-surface-muted: light-dark(var(--stitch-surface-container), var(--vbn-surface-muted));
+  --color-ink: light-dark(var(--stitch-on-surface), var(--vbn-ink));
+  --color-ink-muted: light-dark(var(--stitch-on-surface-variant), var(--vbn-ink-muted));
 
-  --color-action-primary: var(--vb-blush);
-  --color-action-primary-hover: #cc8090;
-  --color-action-primary-pressed: #c07080;
-  --color-on-action-primary: var(--vb-charcoal);
+  --color-action-primary: light-dark(var(--vb-blush), var(--vb-blush));
+  --color-action-primary-hover: light-dark(#cc8090, var(--vbn-blush-hover));
+  --color-action-primary-pressed: light-dark(#c07080, var(--vbn-blush-pressed));
+  --color-on-action-primary: light-dark(var(--vb-charcoal), var(--vb-charcoal));
 
-  --color-action-emphasis: var(--vb-deep-rose);
-  --color-action-emphasis-hover: var(--stitch-on-primary-fixed-variant);
-  --color-action-emphasis-pressed: var(--stitch-on-primary-container);
-  --color-on-action-emphasis: var(--stitch-on-primary);
+  --color-action-emphasis: light-dark(var(--vb-deep-rose), var(--vbn-rose));
+  --color-action-emphasis-hover: light-dark(
+    var(--stitch-on-primary-fixed-variant),
+    var(--vbn-rose-hover)
+  );
+  --color-action-emphasis-pressed: light-dark(
+    var(--stitch-on-primary-container),
+    var(--vbn-rose-pressed)
+  );
+  --color-on-action-emphasis: light-dark(var(--stitch-on-primary), var(--vbn-on-rose));
 
-  --color-action-secondary: var(--vb-eucalyptus);
-  --color-action-secondary-hover: var(--stitch-on-secondary-fixed-variant);
-  --color-action-secondary-pressed: #263d35;
-  --color-on-action-secondary: #ffffff;
-  --color-action-secondary-subtle: var(--stitch-secondary-container);
+  --color-action-secondary: light-dark(var(--vb-eucalyptus), var(--vbn-eucalyptus));
+  --color-action-secondary-hover: light-dark(
+    var(--stitch-on-secondary-fixed-variant),
+    var(--vbn-eucalyptus-hover)
+  );
+  --color-action-secondary-pressed: light-dark(#263d35, var(--vbn-eucalyptus-pressed));
+  --color-on-action-secondary: light-dark(#ffffff, var(--vbn-on-eucalyptus));
+  --color-action-secondary-subtle: light-dark(
+    var(--stitch-secondary-container),
+    var(--vbn-eucalyptus-container)
+  );
 
-  --color-nav-selected: var(--vb-deep-rose);
-  --color-nav-selected-bg: var(--stitch-primary-fixed);
+  --color-nav-selected: light-dark(var(--vb-deep-rose), var(--vbn-rose-light));
+  --color-nav-selected-bg: light-dark(var(--stitch-primary-fixed), var(--vbn-rose-container));
 
-  --color-focus: var(--vb-eucalyptus);
-  --color-border-control: var(--stitch-outline);
-  --color-border-hairline: var(--vb-alabaster);
-  --color-accent-gold: var(--vb-antique-gold);
+  --color-focus: light-dark(var(--vb-eucalyptus), var(--vbn-eucalyptus));
+  --color-border-control: light-dark(var(--stitch-outline), var(--vbn-outline));
+  --color-border-hairline: light-dark(var(--vb-alabaster), var(--vbn-hairline));
+  --color-accent-gold: light-dark(var(--vb-antique-gold), var(--vb-antique-gold));
 
-  --color-progress-track: var(--stitch-primary-fixed);
-  --color-progress-fill: var(--vb-eucalyptus);
+  --color-progress-track: light-dark(var(--stitch-primary-fixed), var(--vbn-rose-container));
+  --color-progress-fill: light-dark(var(--vb-eucalyptus), var(--vbn-eucalyptus));
 
-  --color-status-confirmed-bg: var(--stitch-secondary-container);
-  --color-status-confirmed-fg: var(--stitch-on-secondary-fixed-variant);
-  --color-status-pending-bg: var(--stitch-primary-fixed);
-  --color-status-pending-fg: var(--stitch-on-primary-fixed-variant);
-  --color-status-ceremony-bg: var(--stitch-tertiary-fixed);
-  --color-status-ceremony-fg: var(--stitch-on-tertiary-fixed-variant);
-  --color-status-neutral-bg: var(--stitch-surface-container-high);
-  --color-status-neutral-fg: var(--stitch-on-surface-variant);
+  --color-status-confirmed-bg: light-dark(
+    var(--stitch-secondary-container),
+    var(--vbn-eucalyptus-container)
+  );
+  --color-status-confirmed-fg: light-dark(
+    var(--stitch-on-secondary-fixed-variant),
+    var(--vbn-eucalyptus-light)
+  );
+  --color-status-pending-bg: light-dark(var(--stitch-primary-fixed), var(--vbn-rose-container));
+  --color-status-pending-fg: light-dark(
+    var(--stitch-on-primary-fixed-variant),
+    var(--vbn-pending-light)
+  );
+  --color-status-ceremony-bg: light-dark(var(--stitch-tertiary-fixed), var(--vbn-gold-container));
+  --color-status-ceremony-fg: light-dark(
+    var(--stitch-on-tertiary-fixed-variant),
+    var(--vbn-gold-light)
+  );
+  --color-status-info-bg: light-dark(#dde6ee, var(--vbn-info-container));
+  --color-status-info-fg: light-dark(#2f4a63, var(--vbn-info-light));
+  --color-status-neutral-bg: light-dark(
+    var(--stitch-surface-container-high),
+    var(--vbn-neutral-container)
+  );
+  --color-status-neutral-fg: light-dark(var(--stitch-on-surface-variant), var(--vbn-neutral-light));
 
-  --color-danger: var(--stitch-error);
-  --color-danger-bg: var(--stitch-error-container);
-  --color-on-danger-bg: var(--stitch-on-error-container);
+  --color-status-danger-bg: light-dark(var(--stitch-error-container), var(--vbn-error-container));
+  --color-status-danger-fg: light-dark(
+    var(--stitch-on-error-container),
+    var(--vbn-on-error-container)
+  );
 
-  --color-glass: rgb(251 249 246 / 0.88);
-  --shadow-ambient-sm: 0 4px 16px rgb(45 43 42 / 0.04);
-  --shadow-ambient-md: 0 8px 24px rgb(45 43 42 / 0.06);
-  --shadow-ambient-lg: 0 12px 32px rgb(45 43 42 / 0.08);
+  --color-danger: light-dark(var(--stitch-error), var(--vbn-error));
+  --color-danger-bg: light-dark(var(--stitch-error-container), var(--vbn-error-container));
+  --color-on-danger-bg: light-dark(var(--stitch-on-error-container), var(--vbn-on-error-container));
+
+  --color-glass: light-dark(rgb(251 249 246 / 0.88), rgb(28 25 23 / 0.86));
+  /* A dim backdrop behind dialogs and trays. */
+  --color-scrim: light-dark(rgb(27 28 26 / 0.4), rgb(0 0 0 / 0.6));
+  /* On dark, shadows deepen so cards still lift off the canvas. */
+  --shadow-ambient-sm: 0 4px 16px light-dark(rgb(45 43 42 / 0.04), rgb(0 0 0 / 0.28));
+  --shadow-ambient-md: 0 8px 24px light-dark(rgb(45 43 42 / 0.06), rgb(0 0 0 / 0.34));
+  --shadow-ambient-lg: 0 12px 32px light-dark(rgb(45 43 42 / 0.08), rgb(0 0 0 / 0.4));
 
   --font-serif: var(--font-eb-garamond), "EB Garamond", Georgia, "Times New Roman", serif;
   --font-sans: var(--font-manrope), "Manrope", ui-sans-serif, system-ui, sans-serif;

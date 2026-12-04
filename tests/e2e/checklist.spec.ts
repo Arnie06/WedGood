@@ -145,7 +145,7 @@ test("add, complete, edit and remove tasks; edits to a date make a flexible task
   await page.getByRole("button", { name: 'Edit "Order the cake"' }).click();
   const tray = page.getByRole("dialog", { name: "Edit task" });
   await tray.getByLabel(/^Due date/).fill("2031-01-10");
-  await tray.getByLabel(/^Notes/).fill("Lemon, two tiers");
+  await tray.getByRole("textbox", { name: /^Notes/ }).fill("Lemon, two tiers");
   await tray.getByRole("button", { name: "Save changes" }).click();
   await expect(tray).toBeHidden();
   await expect(page.getByText("Task saved.")).toBeVisible();

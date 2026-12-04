@@ -351,7 +351,8 @@ describe("publishing", () => {
     expect(JSON.stringify(view)).not.toContain("Rehearsal");
     expect(JSON.stringify(view)).not.toContain("Private brunch");
     expect(Object.keys(view).sort()).toEqual(
-      ["events", "faq", "registry", "tagline", "template", "title"].sort(),
+      // "theme" is the couple's light/dark choice for guest pages (ADR-041).
+      ["events", "faq", "registry", "tagline", "template", "theme", "title"].sort(),
     );
     expect(JSON.stringify(view)).not.toContain(w);
   });

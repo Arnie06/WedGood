@@ -17,7 +17,7 @@ export default async function OnboardingPage() {
   return (
     <AuthFrame
       title="Let's start your wedding workspace"
-      intro="Only the name is required. Everything else can wait until you're ready."
+      intro="Add your names or a name for the wedding. Everything else can wait until you're ready."
     >
       <SettingsForm
         action={createWorkspace}
@@ -28,6 +28,8 @@ export default async function OnboardingPage() {
         // One key per page load: a double click or retry can't create a second workspace.
         hidden={{ idempotencyKey: randomUUID() }}
         defaults={{
+          partnerOneName: "",
+          partnerTwoName: "",
           name: "",
           date: "",
           timezone: "America/New_York",

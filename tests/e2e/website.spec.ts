@@ -210,6 +210,40 @@ test("write, preview, publish, share with an invitation, then unpublish", async 
   await anon.close();
 });
 
+test("a website date that differs from the wedding date is pointed out", async ({ page }) => {
+  const owner = await appUser("site-date");
+  const wedding = await createWedding(owner, { name: "Alex & Morgan", date: "2027-06-12" });
+  await signInViaUi(page, owner);
+  await page.goto(`/app/${wedding}/website`);
+  const notice = page.getByText(/The date on this page differs from the one in/);
+  // Each save waits for its own request; an earlier "Draft saved" may still be showing.
+  const save = async () => {
+    await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/website")),
+      page.getByRole("button", { name: "Save draft" }).click(),
+    ]);
+    await expect(page.getByText(/Draft saved/)).toBeVisible();
+  };
+
+  // A blank date hides it on purpose, so nothing is flagged.
+  await page.getByLabel(/^Title/).fill("Alex & Morgan");
+  await save();
+  await expect(notice).toHaveCount(0);
+
+  await page.getByLabel("Date to show").fill("2027-06-13");
+  await save();
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await notice.getByRole("link", { name: "Wedding details" }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/${wedding}/settings/event$`));
+
+  await page.goto(`/app/${wedding}/website`);
+  await page.getByLabel("Date to show").fill("2027-06-12");
+  await save();
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+});
+
 test("a viewer cannot edit, preview or see the site, and cannot reach another wedding's", async ({
   page,
 }) => {

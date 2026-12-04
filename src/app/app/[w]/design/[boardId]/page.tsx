@@ -1,7 +1,10 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { TrayButton } from "@/components/ui/tray";
+import { categoryOptions } from "@/domain/collections/categories";
 import { Card, CardTitle } from "@/components/ui/card";
 import { IMAGE_MIME_TYPES, RIGHTS_SHORT, displayHost } from "@/domain/design/board";
 import {
@@ -17,7 +20,7 @@ import {
 import { CommentsSection } from "@/features/comments/comments-section";
 import { Swatches } from "@/features/design/swatches";
 import { hasCapability, requireWorkspace } from "@/server/auth/workspace-guard";
-import { loadBoard, loadVendorOptions } from "@/server/design/queries";
+import { loadBoard, loadBoardCategories, loadVendorOptions } from "@/server/design/queries";
 import { unscannedDownloadsAllowed } from "@/server/supabase/admin";
 
 export const metadata: Metadata = { title: "Design board" };
@@ -38,9 +41,14 @@ export default async function BoardPage({
   const wid = access.wedding.id;
   const base = `/app/${wid}/design`;
   if (!UUID.test(boardId)) notFound();
-  const [board, vendorRows] = await Promise.all([loadBoard(wid, boardId), loadVendorOptions(wid)]);
-  if (!board) notFound();
   const canEdit = hasCapability(access, "plan.edit");
+  const [board, vendorRows, rawCategories] = await Promise.all([
+    loadBoard(wid, boardId),
+    loadVendorOptions(wid),
+    canEdit ? loadBoardCategories(wid) : Promise.resolve([]),
+  ]);
+  if (!board) notFound();
+  const categories = categoryOptions(rawCategories).map(({ label }) => label);
   const previews = unscannedDownloadsAllowed();
   const vendors = vendorRows.map((v) => ({ id: v.id, label: `${v.name} (${v.category})` }));
   const vendorName = new Map(vendorRows.map((v) => [v.id, v.name]));
@@ -50,16 +58,65 @@ export default async function BoardPage({
 
   return (
     <div className="max-w-4xl space-y-8">
-      <header className="space-y-3">
+      <header className="workspace-page-summary space-y-3">
         <p>
           <Link href={base} className={`${link} inline-flex min-h-11 items-center`}>
             All boards
           </Link>
         </p>
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">{board.title}</h1>
-        {board.description && <p className="text-body-lg text-ink-muted">{board.description}</p>}
+        {(board.category || !canEdit) && (
+          <div className="flex flex-wrap gap-2">
+            {board.category && <Badge tone="neutral">{board.category}</Badge>}
+            {!canEdit && <Badge tone="neutral">View only</Badge>}
+          </div>
+        )}
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          {board.title}
+        </h1>
+        {board.description && (
+          <p className="text-body-lg wrap-anywhere text-ink-muted">{board.description}</p>
+        )}
         <Swatches colors={board.palette} />
       </header>
+
+      {canEdit && (
+        <div className="flex flex-wrap gap-2">
+          <TrayButton label="Add image" title="Add an image">
+            <UploadImageForm
+              workspaceId={wid}
+              boardId={board.id}
+              vendors={vendors}
+              accept={IMAGE_MIME_TYPES.join(",")}
+            />
+          </TrayButton>
+          <TrayButton label="Save a link" title="Save a link" variant="outline">
+            <AddItemForm workspaceId={wid} boardId={board.id} kind="link" vendors={vendors} />
+          </TrayButton>
+          <TrayButton label="Add a note" title="Add a note" variant="outline">
+            <AddItemForm workspaceId={wid} boardId={board.id} kind="note" vendors={vendors} />
+          </TrayButton>
+          <TrayButton label="Edit board" title="Edit board" variant="outline">
+            <EditBoardForm
+              workspaceId={wid}
+              boardId={board.id}
+              version={board.version}
+              title={board.title}
+              description={board.description ?? ""}
+              palette={board.palette.join(" ")}
+              category={board.category ?? ""}
+              categories={categories}
+              coverItemId={board.coverItemId ?? ""}
+              images={board.items.filter((item) => item.kind === "image")}
+            />
+            <ArchiveBoardForm
+              workspaceId={wid}
+              boardId={board.id}
+              version={board.version}
+              basePath={base}
+            />
+          </TrayButton>
+        </div>
+      )}
 
       <nav aria-label="Board view" className="flex flex-wrap gap-4">
         <Link
@@ -92,7 +149,7 @@ export default async function BoardPage({
             {favoritesOnly
               ? "Mark an item as a favourite and it will show up here."
               : canEdit
-                ? "Add an image, a link or a note below."
+                ? "Add a photo, link or note to get started."
                 : "Nothing has been added to this board yet."}
           </p>
         </Card>
@@ -123,7 +180,10 @@ export default async function BoardPage({
                     </div>
                   ))}
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-serif text-headline-sm text-ink">{item.title}</h2>
+                  <h2 className="font-serif text-headline-sm wrap-anywhere text-ink">
+                    {item.title}
+                  </h2>
+                  {board.coverItemId === item.id && <Badge tone="confirmed">Cover photo</Badge>}
                   {item.favorite && <Badge tone="ceremony">Favourite</Badge>}
                 </div>
                 {item.kind === "link" && item.url && (
@@ -141,7 +201,7 @@ export default async function BoardPage({
                   </p>
                 )}
                 {item.note && (
-                  <p className="text-body-md whitespace-pre-line text-ink-muted">{item.note}</p>
+                  <RichNoteContent value={item.note} className="text-body-md text-ink-muted" />
                 )}
                 <p className="text-body-sm text-ink-muted">
                   {item.kind === "image" && item.rights ? `${RIGHTS_SHORT[item.rights]}` : null}
@@ -206,48 +266,6 @@ export default async function BoardPage({
         })}
       </ul>
 
-      {canEdit ? (
-        <div className="space-y-6">
-          <Card as="section" aria-labelledby="add-image" className="space-y-4">
-            <CardTitle id="add-image">Add an image</CardTitle>
-            <UploadImageForm
-              workspaceId={wid}
-              boardId={board.id}
-              vendors={vendors}
-              accept={IMAGE_MIME_TYPES.join(",")}
-            />
-          </Card>
-          <Card as="section" aria-labelledby="add-link" className="space-y-4">
-            <CardTitle id="add-link">Save a link</CardTitle>
-            <AddItemForm workspaceId={wid} boardId={board.id} kind="link" vendors={vendors} />
-          </Card>
-          <Card as="section" aria-labelledby="add-note" className="space-y-4">
-            <CardTitle id="add-note">Add a note</CardTitle>
-            <AddItemForm workspaceId={wid} boardId={board.id} kind="note" vendors={vendors} />
-          </Card>
-          <Card as="section" aria-labelledby="edit-board" className="space-y-4">
-            <CardTitle id="edit-board">Board details and palette</CardTitle>
-            <EditBoardForm
-              workspaceId={wid}
-              boardId={board.id}
-              version={board.version}
-              title={board.title}
-              description={board.description ?? ""}
-              palette={board.palette.join(" ")}
-            />
-            <ArchiveBoardForm
-              workspaceId={wid}
-              boardId={board.id}
-              version={board.version}
-              basePath={base}
-            />
-          </Card>
-        </div>
-      ) : (
-        <p className="text-body-md text-ink-muted">
-          You can view this board. Only the owner and partner can change it.
-        </p>
-      )}
       <CommentsSection
         workspaceId={wid}
         role={access.membership.role}

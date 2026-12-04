@@ -39,7 +39,9 @@ export default async function AmendPage({
   if (!hasCapability(access, "budget.manage") || commitment.status !== "active") {
     return (
       <div className="max-w-xl space-y-4">
-        <h1 className="font-serif text-headline-mobile md:text-headline-lg">Amend a booking</h1>
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
+          Amend a booking
+        </h1>
         <p className="text-body-md text-ink-muted">
           {commitment.status !== "active"
             ? "This version has already been replaced. Open the current booking to amend it."
@@ -81,8 +83,8 @@ export default async function AmendPage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile break-words md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           Amend {commitment.title}
         </h1>
         <p className="text-body-lg text-ink-muted">

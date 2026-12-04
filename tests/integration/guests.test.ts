@@ -460,3 +460,55 @@ describe("authorization and privacy", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("standalone household creation", () => {
+  it("creates a household before guests, protects tenants, and rejects duplicates and stale edits", async () => {
+    const w = await createWedding(owner);
+    const args = {
+      p_wedding: w,
+      p_name: "Example household",
+      p_address: "123 Example Lane",
+      p_notes: "Test note",
+    };
+    const denied = await stranger.client.rpc("create_household", args);
+    expect(denied.error).not.toBeNull();
+    const viewer = await addMember(w, "viewer", "household-viewer");
+    expect((await viewer.client.rpc("create_household", args)).error).not.toBeNull();
+    const result = await owner.client.rpc("create_household", args);
+    expect(result.error).toBeNull();
+    const row = await owner.client.from("households").select("*").eq("id", result.data).single();
+    expect(row.data).toMatchObject({
+      name: args.p_name,
+      address: args.p_address,
+      notes: args.p_notes,
+      version: 1,
+    });
+    expect(
+      (await owner.client.rpc("create_household", { ...args, p_name: "example household" })).error
+        ?.code,
+    ).toBe("23505");
+    expect(
+      (await stranger.client.from("households").select("id").eq("id", result.data)).data,
+    ).toEqual([]);
+    const update = {
+      p_wedding: w,
+      p_household_id: result.data,
+      p_expected_version: 1,
+      p_name: "Renamed household",
+      p_address: "Updated address",
+      p_notes: "",
+    };
+    expect((await owner.client.rpc("update_household", update)).error).toBeNull();
+    expect((await owner.client.rpc("update_household", update)).error?.code).toBe("55000");
+    const g = await create(owner, w, guest("New Example", { household: "Renamed household" }));
+    expect(g.error).toBeNull();
+    expect((await guestRow(g.data)).household_id).toBe(result.data);
+    const audit = await withSuperuser((db) =>
+      db.query(
+        "select safe_changes from public.audit_events where entity_id=$1 and action='household.created'",
+        [result.data],
+      ),
+    );
+    expect(audit.rows[0].safe_changes).toEqual({});
+  });
+});

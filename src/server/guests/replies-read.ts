@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildGuestReplies, type GuestReplies } from "@/domain/guests/replies";
+import {
+  buildGuestEventAnswers,
+  buildGuestReplies,
+  type GuestEventAnswer,
+  type GuestReplies,
+} from "@/domain/guests/replies";
 import type { RsvpStatus } from "@/domain/guests/rsvp";
 import type { Database } from "@/server/db/database.types";
 
@@ -98,4 +103,45 @@ export async function readGuestReplies(
     mealOptions: meals.data,
     seats,
   });
+}
+
+const PAGE = 1000;
+
+/**
+ * Every guest's answer to every event, for the guest list with no event chosen. Same rules and
+ * limits as readGuestReplies. Paged because the API caps one response, and a silent cut-off would
+ * show later guests as "not invited".
+ */
+export async function readGuestEventAnswers(
+  supabase: SupabaseClient<Database>,
+  workspaceId: string,
+): Promise<ReadonlyMap<string, readonly GuestEventAnswer[]>> {
+  const rows: {
+    guest_id: string;
+    event_id: string;
+    is_plus_one: boolean;
+    active: boolean;
+    rsvp_status: string;
+  }[] = [];
+  for (let from = 0; from < 20 * PAGE; from += PAGE) {
+    const { data, error } = await supabase
+      .from("invitation_members")
+      .select("guest_id, event_id, is_plus_one, active, rsvp_status")
+      .eq("wedding_id", workspaceId)
+      .eq("active", true)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error("Could not load replies");
+    rows.push(...data);
+    if (data.length < PAGE) break;
+  }
+  return buildGuestEventAnswers(
+    rows.map((m) => ({
+      guestId: m.guest_id,
+      eventId: m.event_id,
+      isPlusOne: m.is_plus_one,
+      active: m.active,
+      status: statusOf(m.rsvp_status),
+    })),
+  );
 }

@@ -1,6 +1,5 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -15,6 +14,7 @@ import { ForbiddenError, requireCapability } from "@/server/auth/workspace-guard
 import { createAdminClient } from "@/server/supabase/admin";
 import { createUserClient } from "@/server/supabase/server";
 import { friendlyDocumentError } from "./errors";
+import { storeValidatedDocument } from "./upload";
 
 export type DocumentActionState =
   | { status: "idle" }
@@ -29,7 +29,6 @@ export type DocumentActionState =
 const uuid = z.uuid();
 const version = z.coerce.number().int().min(0);
 const idemKey = z.string().min(8).max(128);
-const BUCKET = "wedding-documents";
 
 function fail(
   message: string,
@@ -129,59 +128,17 @@ export async function uploadDocument(
   }
 
   const supabase = await createUserClient();
-  const intent = await supabase.rpc("create_document_intent", {
-    p_wedding: workspaceId,
-    p_kind: meta.value.kind,
-    p_title: meta.value.title,
-    p_mime: checked.mime,
-    p_bytes: bytes.byteLength,
-    p_idempotency_key: ids.data.key,
-    ...(displayName !== null && { p_original_name: displayName }),
+  const uploaded = await storeValidatedDocument(supabase, admin, {
+    workspaceId,
+    key: ids.data.key,
+    kind: meta.value.kind,
+    title: meta.value.title,
+    bytes,
+    mime: checked.mime,
+    displayName,
   });
-  if (intent.error || typeof intent.data !== "string") {
-    return fail(friendlyDocumentError(intent.error ?? {}), {}, values);
-  }
-  const documentId = intent.data;
-
-  // A replayed submit finds the document already completed and must not upload twice.
-  const current = await supabase
-    .from("documents")
-    .select("scan_status, storage_key")
-    .eq("id", documentId)
-    .single();
-  if (current.error) return fail(friendlyDocumentError({}), {}, values);
-  if (current.data.scan_status !== "pending") {
-    refresh(workspaceId);
-    return { status: "ok", message: "Document uploaded." };
-  }
-  const storageKey = current.data.storage_key;
-
-  const stored = await admin.storage.from(BUCKET).upload(storageKey, bytes, {
-    contentType: checked.mime,
-    upsert: false,
-    cacheControl: "0",
-  });
-  if (stored.error) {
-    await admin.rpc("reject_document", {
-      p_document: documentId,
-      p_reason: "Storage upload failed",
-    });
-    return fail("We couldn't store the file. Nothing was saved. Try again.", {}, values);
-  }
-  const checksum = createHash("sha256").update(bytes).digest("hex");
-  const done = await admin.rpc("complete_document", {
-    p_document: documentId,
-    p_checksum: checksum,
-    p_bytes: bytes.byteLength,
-  });
-  if (done.error) {
-    await admin.storage.from(BUCKET).remove([storageKey]);
-    await admin.rpc("reject_document", {
-      p_document: documentId,
-      p_reason: "Could not confirm the stored file",
-    });
-    return fail("We couldn't confirm the stored file. Nothing was saved. Try again.", {}, values);
-  }
+  if (!uploaded.ok) return fail(uploaded.message, {}, values);
+  const { documentId } = uploaded;
 
   let message = "Document uploaded. It has not been virus-scanned.";
   if (target) {
@@ -192,7 +149,8 @@ export async function uploadDocument(
       p_target: target.id,
     });
     if (linked.error)
-      message = "Document uploaded, but it couldn't be attached. Attach it from the list below.";
+      message =
+        "Document uploaded, but it couldn't be attached. Use Attach existing file to try again.";
   }
   refresh(workspaceId);
   return { status: "ok", message };

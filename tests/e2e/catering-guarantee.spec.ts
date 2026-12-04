@@ -188,7 +188,7 @@ test("lock the count, watch replies drift from it, then revise it with a reason"
   const f = await setup("cg-flow");
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
 
   await expect(page.getByTestId("guarantee-empty")).toContainText("No count locked yet");
   await page.getByRole("button", { name: "Lock the count" }).click();
@@ -241,15 +241,20 @@ test("lock the count, watch replies drift from it, then revise it with a reason"
   await expect(page.getByTestId("guarantee-summary")).toContainText("5 guests");
   await expect(page.getByTestId("drift-note")).toContainText("Locked 5 · now 2 attending");
 
-  // The same note shows on the seating and budget pages.
-  await page.goto(`/app/${f.w}/seating/${f.event}`);
+  // Start the chart from the event's Seating tab. The same note shows on the chart and the budget.
+  await page
+    .getByRole("navigation", { name: "Reception sections" })
+    .getByRole("link", { name: "Seating" })
+    .click();
+  await page.getByRole("button", { name: "Start the seating plan" }).click();
+  await expect(page).toHaveURL(new RegExp(`/plan/events/${f.event}/seating$`));
   await expect(page.getByTestId("seating-drift-note")).toContainText("Locked 5 · now 2 attending");
   await page.goto(`/app/${f.w}/plan/budget`);
   await expect(page.getByTestId("budget-drift")).toContainText("Reception");
   await expect(page.getByTestId("budget-drift-note")).toContainText("Locked 5 · now 2 attending");
 
   // Revise: a reason is required, and the old count stays in the history.
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
   await page.getByRole("button", { name: "Revise count" }).click();
   const rev = page.getByRole("dialog", { name: /Caterer count for Reception/ });
   await expect(rev.getByLabel(/Count to give the caterer/)).toHaveValue("5");
@@ -322,7 +327,7 @@ test("the card brings attending, the locked count, the booking's minimum, invoic
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  const eventUrl = `/app/${f.w}/plan/events/${f.event}`;
+  const eventUrl = `/app/${f.w}/plan/events/${f.event}/meals`;
 
   // Nothing locked or booked yet: the rows say so, plainly.
   await page.goto(eventUrl);
@@ -423,7 +428,7 @@ test("more guests than the caterer was told gets a plain pointer to revise", asy
   await lockFor(f, 2);
   await page.setViewportSize({ width: 390, height: 844 });
   await signInViaUi(page, f.owner);
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
   const note = page.getByTestId("drift-note");
   await expect(note).toContainText("1 more attending than the caterer was told");
   await expect(note).toHaveAttribute("data-state", "under");
@@ -438,14 +443,14 @@ test("a viewer sees no counts unless the owner shares totals, and can never lock
   const viewer = await join(f.owner, f.w, "viewer", "cg-viewer-member");
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInViaUi(page, viewer);
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
   await expect(page.getByRole("heading", { name: "Caterer count" })).toHaveCount(0);
   await expect(page.getByText("4 guests")).toHaveCount(0);
   await page.goto(`/app/${f.w}/plan/budget`);
   await expect(page.getByTestId("budget-drift")).toHaveCount(0);
 
   await rpc(f.owner.client.rpc("set_share_guest_totals", { p_wedding: f.w, p_enabled: true }));
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
   await expect(page.getByTestId("guarantee-summary")).toContainText("4 guests");
   await expect(page.getByRole("button", { name: /Lock the count|Revise count/ })).toHaveCount(0);
   await page.goto(`/app/${f.w}/plan/budget`);
@@ -489,7 +494,7 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
 
   // 320: the lock tray on an event with no count yet.
   await page.setViewportSize({ width: 320, height: 900 });
-  await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+  await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Lock the count" }).click();
   let dialog = page.getByRole("dialog", { name: /Caterer count for Reception/ });
@@ -524,9 +529,9 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, path] of [
-      ["guarantee-event", `/app/${f.w}/plan/events/${f.event}`],
+      ["guarantee-event", `/app/${f.w}/plan/events/${f.event}/meals`],
       ["guarantee-budget", `/app/${f.w}/plan/budget`],
-      ["guarantee-seating", `/app/${f.w}/seating/${f.event}`],
+      ["guarantee-seating", `/app/${f.w}/plan/events/${f.event}/seating`],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -545,7 +550,7 @@ test("accessible and within the screen at 320 and 1280, trays included", async (
         fullPage: true,
       });
     }
-    await page.goto(`/app/${f.w}/plan/events/${f.event}`);
+    await page.goto(`/app/${f.w}/plan/events/${f.event}/meals`);
     await page.getByRole("button", { name: "Revise count" }).click();
     dialog = page.getByRole("dialog", { name: /Caterer count for Reception/ });
     await expect(dialog.getByLabel(/Why is the count changing/)).toBeVisible();

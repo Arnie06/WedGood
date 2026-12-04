@@ -1,7 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { TextAreaField } from "@/components/ui/text-area-field";
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { TextField } from "@/components/ui/text-field";
 import { FORM_LIMITS, type AnswersDraft, type FormQuestion } from "@/domain/guests/rsvp-form";
 import { formatDateOnly, isDateOnly } from "@/domain/dates/date-only";
@@ -82,19 +82,17 @@ export function DetailsFields({
           replace them.
         </p>
       )}
-      <TextAreaField
+      <RichNoteField
         label="Food allergies or dietary needs"
-        value={value.dietary}
+        defaultValue={value.dietary}
         maxLength={DETAILS_MAX}
-        autoComplete="off"
-        onChange={(e) => onChange({ dietary: e.currentTarget.value })}
+        onValueChange={(dietary) => onChange({ dietary })}
       />
-      <TextAreaField
+      <RichNoteField
         label="Accessibility needs"
-        value={value.accessibility}
+        defaultValue={value.accessibility}
         maxLength={DETAILS_MAX}
-        autoComplete="off"
-        onChange={(e) => onChange({ accessibility: e.currentTarget.value })}
+        onValueChange={(accessibility) => onChange({ accessibility })}
       />
     </div>
   );
@@ -182,7 +180,6 @@ export function QuestionFields({
               required={q.required && !saved}
               value={value?.[q.key] ?? ""}
               maxLength={FORM_LIMITS.answer}
-              autoComplete="off"
               data-question-target={target}
               onChange={(e) => onChange(q.key, e.currentTarget.value)}
             />

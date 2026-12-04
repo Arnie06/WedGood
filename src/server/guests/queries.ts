@@ -1,6 +1,7 @@
 import "server-only";
 import type { ReplyChange, ReplyStatus } from "@/domain/guests/history";
 import type { AgeGroup } from "@/domain/guests/import";
+import { combineNote } from "@/domain/guests/notes";
 import { createUserClient } from "@/server/supabase/server";
 
 export type GuestRecord = {
@@ -77,6 +78,37 @@ export async function loadGuests(workspaceId: string): Promise<GuestData> {
     })),
     households: households.data,
   };
+}
+
+/**
+ * Dietary and accessibility notes for the whole list, one combined line each (the couple's text,
+ * plus what the guest typed on their link). Only for callers with guests.sensitive.read; RLS
+ * returns no rows to anyone else. Used by the event view of the guest list, where the caterer's
+ * needs sit beside each answer.
+ */
+export async function loadGuestNotes(
+  workspaceId: string,
+): Promise<Map<string, { dietary: string | null; accessibility: string | null }>> {
+  const supabase = await createUserClient();
+  const notes = new Map<string, { dietary: string | null; accessibility: string | null }>();
+  const PAGE = 1000;
+  for (let from = 0; from < 3 * PAGE; from += PAGE) {
+    const { data, error } = await supabase
+      .from("guest_private_details")
+      .select("guest_id, dietary, accessibility, guest_dietary, guest_accessibility")
+      .eq("wedding_id", workspaceId)
+      .order("guest_id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error("Could not load guest details");
+    for (const d of data) {
+      notes.set(d.guest_id, {
+        dietary: combineNote({ couple: d.dietary, guest: d.guest_dietary }),
+        accessibility: combineNote({ couple: d.accessibility, guest: d.guest_accessibility }),
+      });
+    }
+    if (data.length < PAGE) break;
+  }
+  return notes;
 }
 
 /** Private details are read only for one guest at a time, on that guest's page. */

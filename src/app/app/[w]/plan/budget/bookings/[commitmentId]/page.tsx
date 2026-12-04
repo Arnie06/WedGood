@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -23,6 +24,7 @@ import { loadEventVendorData } from "@/server/events/vendors";
 import { loadEventLabels } from "@/server/timeline/queries";
 import { WorksAt } from "@/features/events/works-at";
 import { loadLedger } from "@/server/ledger/queries";
+import { unscannedDownloadsAllowed } from "@/server/supabase/admin";
 import { loadWeddingSettings } from "@/server/workspace/queries";
 
 export const metadata: Metadata = { title: "Booking" };
@@ -113,8 +115,8 @@ export default async function BookingPage({
 
   return (
     <div className="max-w-3xl space-y-8">
-      <header className="space-y-2">
-        <h1 className="font-serif text-headline-mobile break-words md:text-headline-lg">
+      <header className="workspace-page-summary space-y-2">
+        <h1 className="font-serif text-headline-mobile wrap-anywhere md:text-headline-lg">
           {commitment.title}
         </h1>
         <p className="flex flex-wrap items-center gap-2 text-body-md text-ink-muted">
@@ -314,7 +316,9 @@ export default async function BookingPage({
                         <span>{money(i.overpaidMinor)} more than the invoice</span>
                       )}
                     </p>
-                    {i.note && <p className="text-body-sm text-ink-muted">{i.note}</p>}
+                    {i.note && (
+                      <RichNoteContent value={i.note} className="text-body-sm text-ink-muted" />
+                    )}
                     {i.voided && <p className="text-body-sm">{i.voidReason}</p>}
                     {canEdit && isActive && !i.voided && (
                       <details>
@@ -386,11 +390,13 @@ export default async function BookingPage({
                       p.invoiceId && invoiceOf.get(p.invoiceId)
                         ? `For ${invoiceOf.get(p.invoiceId)?.number ? `invoice ${invoiceOf.get(p.invoiceId)?.number}` : "an invoice"}`
                         : null,
-                      p.note,
                     ]
                       .filter(Boolean)
-                      .join(" · ") || "No details"}
+                      .join(" · ") || (p.note ? "" : "No details")}
                   </p>
+                  {p.note && (
+                    <RichNoteContent value={p.note} className="text-body-sm text-ink-muted" />
+                  )}
                   {p.voided && (
                     <p className="text-body-sm">
                       <Badge tone="neutral">Entered by mistake</Badge> {p.voidReason}
@@ -484,19 +490,18 @@ export default async function BookingPage({
               <ul className="divide-y divide-border-hairline">
                 {attachedDocs.map((d) => (
                   <li key={d.id} className="py-2">
-                    <Link href={`${base}/plan/documents`} className={link}>
-                      {d.title}
-                    </Link>
+                    {d.scanStatus === "clean" || unscannedDownloadsAllowed() ? (
+                      <a href={`${base}/plan/documents/${d.id}/download`} className={link} download>
+                        {d.title}
+                      </a>
+                    ) : (
+                      <span>{d.title} · Download pending a malware scan</span>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </Card>
-          <p>
-            <Link href={`${base}/plan/documents?link=commitment:${commitment.id}`} className={link}>
-              Add a document to this booking
-            </Link>
-          </p>
         </section>
       )}
     </div>

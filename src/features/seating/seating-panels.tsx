@@ -1,3 +1,4 @@
+import { RichNoteContent } from "@/components/ui/rich-note-content";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import type { FloorElement } from "@/domain/seating/floor";
@@ -107,8 +108,16 @@ export function GuestPanel({
         <h3 className="text-label-lg font-semibold">Private notes</h3>
         {info?.dietary || info?.accessibility ? (
           <dl className="space-y-2">
-            {info.dietary && <Row label="Dietary">{info.dietary}</Row>}
-            {info.accessibility && <Row label="Access">{info.accessibility}</Row>}
+            {info.dietary && (
+              <Row label="Dietary">
+                <RichNoteContent value={info.dietary} />
+              </Row>
+            )}
+            {info.accessibility && (
+              <Row label="Access">
+                <RichNoteContent value={info.accessibility} />
+              </Row>
+            )}
           </dl>
         ) : (
           <p className="text-body-md text-ink-muted">No dietary or access notes.</p>
@@ -232,7 +241,11 @@ export function TablePanel({
             {meals.map((m) => `${m.name} ${m.confirmed + m.tentative}`).join(" · ")}
           </Row>
         )}
-        {table.notes && <Row label="Notes">{table.notes}</Row>}
+        {table.notes && (
+          <Row label="Notes">
+            <RichNoteContent value={table.notes} />
+          </Row>
+        )}
       </dl>
 
       <section aria-label="Guests at this table" className="space-y-2">

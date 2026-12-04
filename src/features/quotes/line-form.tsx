@@ -1,11 +1,11 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useActionState, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { useTrayClose } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { TextAreaField } from "@/components/ui/text-area-field";
 import { TextField } from "@/components/ui/text-field";
 import { COST_MODES, type LineField } from "@/domain/proposals/input";
 import type { CostMode } from "@/domain/proposals/normalize";
@@ -209,7 +209,7 @@ export function LineForm({
           <option value="estimated">My estimate</option>
         </SelectField>
       </div>
-      <TextAreaField
+      <RichNoteField
         label="Where did this come from?"
         hint="Optional. For example “Email from the planner, Nov 3” or “Page 2 of the PDF”."
         name="evidence"

@@ -60,7 +60,7 @@ export function PossibleCostsCard({
         </p>
         <ul className="divide-y divide-border-hairline">
           {figures.map(({ r, e }) => (
-            <li key={r.blockId} className="space-y-1 py-2 compact:py-1">
+            <li key={r.blockId} className="space-y-1 py-2">
               <p className="text-body-md font-semibold break-words">
                 {r.hotelName}
                 {r.label ? ` · ${r.label}` : ""}

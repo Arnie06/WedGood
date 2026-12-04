@@ -44,8 +44,8 @@ export function EventCostsCard({
       className="space-y-3"
       data-testid="event-budget"
     >
-      <CardTitle>
-        <span id="event-budget-heading">Budget</span>
+      <CardTitle id="event-budget-heading" className="scroll-mt-24">
+        Budget
       </CardTitle>
       {costs.length === 0 ? (
         <p className="text-body-md text-ink-muted" data-testid="event-budget-empty">

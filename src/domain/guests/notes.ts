@@ -1,3 +1,5 @@
+import { escapeNoteText, plainNote, RICH_NOTE_PREFIX } from "@/domain/notes/rich-notes";
+
 /**
  * Dietary and accessibility notes come from two places: the couple's own text and what the guest
  * typed on their RSVP link (kept separately so neither overwrites the other). Places that show one
@@ -18,7 +20,14 @@ export function combineNote({ couple, guest }: NotePair): string | null {
   const c = clean(couple);
   const g = clean(guest);
   if (!g) return c;
-  if (!c) return `Guest says: ${g}`;
-  if (c.toLowerCase() === g.toLowerCase()) return c;
-  return `${c} · Guest says: ${g}`;
+  if (c && plainNote(c).toLowerCase() === plainNote(g).toLowerCase()) return c;
+  const divider = c ? " · Guest says: " : "Guest says: ";
+  if (c?.startsWith(RICH_NOTE_PREFIX) || g.startsWith(RICH_NOTE_PREFIX)) {
+    const markup = (value: string) =>
+      value.startsWith(RICH_NOTE_PREFIX)
+        ? value.slice(RICH_NOTE_PREFIX.length)
+        : escapeNoteText(value);
+    return RICH_NOTE_PREFIX + markup(c ?? "") + divider + markup(g);
+  }
+  return (c ?? "") + divider + g;
 }

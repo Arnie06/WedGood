@@ -1,5 +1,6 @@
 "use client";
 
+import { RichNoteField } from "@/components/ui/rich-note-field";
 import { useTrayActionState } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
@@ -17,8 +18,10 @@ import {
   eventField,
   type SiteDraft,
 } from "@/domain/website/site";
+import { GUEST_THEMES, GUEST_THEME_LABELS, type GuestTheme } from "@/domain/display/theme";
 import {
   publishSite,
+  saveGuestTheme,
   saveSite,
   unpublishSite,
   type WebsiteActionState,
@@ -205,11 +208,10 @@ export function SiteForm({
                 autoComplete="off"
                 defaultValue={val(eventField(e.id, "where"), existing?.where)}
               />
-              <TextAreaField
+              <RichNoteField
                 label="Notes"
                 hint="For example dress code or parking."
                 name={eventField(e.id, "notes")}
-                rows={2}
                 maxLength={LIMITS.eventNotes}
                 defaultValue={val(eventField(e.id, "notes"), existing?.notes)}
               />
@@ -317,7 +319,7 @@ export function PublishForm({
             type="checkbox"
             name="confirm"
             value="yes"
-            className="mt-1 size-5 shrink-0 accent-[var(--color-action-secondary)]"
+            className="mt-1 size-5 shrink-0 accent-action-secondary"
             aria-describedby={errors.confirm ? "confirm-error" : undefined}
           />
           <span>
@@ -347,6 +349,50 @@ export function UnpublishForm({ workspaceId, version }: { workspaceId: string; v
       <input type="hidden" name="version" value={version} />
       <Button type="submit" variant="outline" disabled={pending}>
         {pending ? "Unpublishing…" : "Unpublish website"}
+      </Button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+const THEME_HINTS: Record<GuestTheme, string> = {
+  light: "Warm ivory, the classic look. Recommended for most weddings.",
+  dark: "Deep, warm tones, lovely for an evening celebration.",
+  system: "Light or dark, following each guest's phone or computer.",
+};
+
+const themeChoice =
+  "flex min-h-12 cursor-pointer items-start gap-3 rounded-control border border-border-control bg-surface px-4 py-3 text-body-md text-ink has-[:checked]:border-action-secondary has-[:checked]:bg-action-secondary-subtle";
+
+/** How the website and RSVP links look to guests (ADR-041). */
+export function GuestThemeForm({ workspaceId, theme }: { workspaceId: string; theme: GuestTheme }) {
+  const [state, formAction, pending] = useTrayActionState(saveGuestTheme, idle);
+  return (
+    <form action={formAction} className="space-y-4">
+      <input type="hidden" name="workspaceId" value={workspaceId} />
+      <fieldset className="space-y-2">
+        <legend className="sr-only">Guest page appearance</legend>
+        {GUEST_THEMES.map((t) => (
+          <label key={t} className={themeChoice}>
+            <input
+              type="radio"
+              name="theme"
+              value={t}
+              defaultChecked={t === theme}
+              aria-describedby={`guest-theme-hint-${t}`}
+              className="mt-0.5 size-5 shrink-0 accent-action-secondary"
+            />
+            <span className="min-w-0 space-y-0.5">
+              <span className="block font-semibold">{GUEST_THEME_LABELS[t]}</span>
+              <span id={`guest-theme-hint-${t}`} className="block text-body-sm text-ink-muted">
+                {THEME_HINTS[t]}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Saving…" : "Save appearance"}
       </Button>
       <Feedback state={state} />
     </form>

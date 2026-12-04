@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractPageDetails, toPlainText } from "./extract";
+import { extractPageDetails, extractPageImages, toPlainText } from "./extract";
 
 const page = new URL("https://www.gardenhouse.com/weddings");
 
@@ -13,11 +13,78 @@ describe("extractPageDetails", () => {
       </head></html>`;
     expect(extractPageDetails(html, page)).toEqual({
       name: "The Garden House",
-      location: "1 Vine Rd, Napa, CA, 94558",
+      nameFromStructuredData: true,
+      addresses: [
+        {
+          parts: {
+            streetAddress: "1 Vine Rd",
+            addressLocality: "Napa",
+            addressRegion: "CA",
+            postalCode: "94558",
+            addressCountry: null,
+          },
+          text: "1 Vine Rd, Napa, CA 94558",
+          kind: "venue",
+          mailing: false,
+        },
+      ],
       phone: "+1 555 010 0100",
+      email: null,
+      structuredEmail: null,
+      maxGuests: null,
       description: "A walled garden & barn near Napa.",
       host: "gardenhouse.com",
+      types: ["EventVenue"],
+      website: null,
     });
+  });
+
+  it("labels each address by what published it, and spots mailing addresses", () => {
+    const html = `<script type="application/ld+json">[
+      {"@type":"Organization","name":"Vine Group","address":{"streetAddress":"500 Market St","addressLocality":"San Francisco","addressRegion":"CA"}},
+      {"@type":"EventVenue","name":"Garden House","address":{"streetAddress":"1 Vine Rd","addressLocality":"Napa","addressRegion":"CA","addressCountry":{"@type":"Country","name":"US"}}},
+      {"@type":"LocalBusiness","name":"Garden House office","address":{"name":"Mailing address","streetAddress":"PO Box 12","addressLocality":"Napa","addressRegion":"CA"}},
+      {"@type":"Event","name":"Open house","location":{"@type":"Place","name":"Barn","address":"2 Hill St, Napa, CA"}}
+    ]</script>`;
+    const d = extractPageDetails(html, page);
+    expect(d.addresses.map((a) => [a.text, a.kind, a.mailing])).toEqual([
+      ["500 Market St, San Francisco, CA", "organization", false],
+      ["1 Vine Rd, Napa, CA, US", "venue", false],
+      ["PO Box 12, Napa, CA", "business", true],
+      ["2 Hill St, Napa, CA", "venue", false],
+    ]);
+  });
+
+  it("counts an address published twice once, as the better kind", () => {
+    const html = `<script type="application/ld+json">[
+      {"@type":"Organization","address":"1 Vine Rd, Napa, CA"},
+      {"@type":"Winery","address":"1 Vine Rd, Napa, CA"}]</script>`;
+    expect(extractPageDetails(html, page).addresses).toMatchObject([
+      { text: "1 Vine Rd, Napa, CA", kind: "venue" },
+    ]);
+  });
+
+  it("reads a structured email and maximum attendee capacity", () => {
+    const html = `<script type="application/ld+json">{"@type":"EventVenue","name":"Barn","email":"mailto:Events@Barn.example",
+      "maximumAttendeeCapacity":"220"}</script><a href="mailto:other@barn.example">x</a>`;
+    const d = extractPageDetails(html, page);
+    expect(d.email).toBe("events@barn.example");
+    expect(d.maxGuests).toBe(220);
+  });
+
+  it("falls back to the first usable mailto link and never guesses capacity from text", () => {
+    const html = `<p>Up to 300 guests!</p><a href="mailto:not-an-email">x</a>
+      <a href='mailto:hello%40venue.example?subject=Wedding'>Email us</a>`;
+    const d = extractPageDetails(html, page);
+    expect(d.email).toBe("hello@venue.example");
+    expect(d.maxGuests).toBeNull();
+  });
+
+  it("ignores impossible capacities", () => {
+    for (const cap of ["0", "-5", "12.5", '"lots"', "1000000"]) {
+      const html = `<script type="application/ld+json">{"@type":"EventVenue","maximumAttendeeCapacity":${cap}}</script>`;
+      expect(extractPageDetails(html, page).maxGuests).toBeNull();
+    }
   });
 
   it("falls back to og:site_name then a cleaned title", () => {
@@ -36,21 +103,34 @@ describe("extractPageDetails", () => {
     const html = `<script type="application/ld+json">{"@graph":[{"@type":"WebSite","name":"Site"},{"@type":["Place","LocalBusiness"],"name":"Barn Co","address":"2 Hill St, Napa"}]}</script>`;
     const d = extractPageDetails(html, page);
     expect(d.name).toBe("Barn Co");
-    expect(d.location).toBe("2 Hill St, Napa");
+    expect(d.addresses.map((a) => a.text)).toEqual(["2 Hill St, Napa"]);
   });
 
-  it("never invents price, capacity or availability: only five text facts are returned", () => {
+  it("reads no price, capacity or availability from structured details (page text is crawl.ts's job)", () => {
     const d = extractPageDetails(
       `<title>Barn</title><meta name="description" content="From $5,000. 200 guests. Booked solid.">`,
       page,
     );
-    expect(Object.keys(d).sort()).toEqual(["description", "host", "location", "name", "phone"]);
+    expect(Object.keys(d).sort()).toEqual([
+      "addresses",
+      "description",
+      "email",
+      "host",
+      "maxGuests",
+      "name",
+      "nameFromStructuredData",
+      "phone",
+      "structuredEmail",
+      "types",
+      "website",
+    ]);
+    expect(d.maxGuests).toBeNull();
   });
 
   it("returns nulls for an empty or unrelated page", () => {
     expect(extractPageDetails("", page)).toMatchObject({
       name: null,
-      location: null,
+      addresses: [],
       phone: null,
       description: null,
     });
@@ -101,5 +181,41 @@ describe("extractPageDetails on hostile input", () => {
     const started = Date.now();
     extractPageDetails(evil, new URL("https://x.example/"));
     expect(Date.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe("extractPageImages", () => {
+  const page = new URL("https://venue.example/weddings/");
+  const hrefs = (html: string) => extractPageImages(html, page).map((u) => u.href);
+
+  it("lists preview images best first, resolved against the page, without duplicates", () => {
+    const html = `
+      <meta property="og:image" content="/img/hero.jpg?w=1200&amp;h=630">
+      <meta name="twitter:image" content="https://venue.example/img/hero.jpg?w=1200&h=630">
+      <script type="application/ld+json">
+        {"@graph":[{"@type":"EventVenue","image":["gallery/1.jpg",{"@type":"ImageObject","url":"https://cdn.example/2.webp"}]}]}
+      </script>
+      <link rel="image_src" href="/img/old.png">`;
+    expect(hrefs(html)).toEqual([
+      "https://venue.example/img/hero.jpg?w=1200&h=630",
+      "https://venue.example/weddings/gallery/1.jpg",
+      "https://cdn.example/2.webp",
+      "https://venue.example/img/old.png",
+    ]);
+  });
+
+  it("ignores non-web schemes, images of unrelated records and caps the list at four", () => {
+    const html = `
+      <meta property="og:image" content="javascript:alert(1)">
+      <meta property="og:image:secure_url" content="data:image/png;base64,AAAA">
+      <script type="application/ld+json">{"@type":"Person","image":"/me.jpg"}</script>
+      <script type="application/ld+json">{"@type":"LocalBusiness","image":["/1.jpg","/2.jpg","/3.jpg","/4.jpg","/5.jpg"]}</script>`;
+    expect(hrefs(html)).toEqual([
+      "https://venue.example/1.jpg",
+      "https://venue.example/2.jpg",
+      "https://venue.example/3.jpg",
+      "https://venue.example/4.jpg",
+    ]);
+    expect(hrefs("<title>No images</title>")).toEqual([]);
   });
 });
